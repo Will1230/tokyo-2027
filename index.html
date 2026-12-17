@@ -131,7 +131,7 @@ h1{font-family:"Klee One",serif;font-size:30px;margin:4px 0}
 .tabbar button.on span{background:linear-gradient(transparent 50%,rgba(239,212,139,.95) 50%);font-weight:700}
 .tabbar .fab{width:56px;height:56px;margin:-26px auto 0;border-radius:50%;background:var(--red);color:#fff;border:2px solid var(--line);box-shadow:var(--shadow);font-size:30px;justify-content:center;padding:0;transform:rotate(-4deg)}
 
-/* pages: ledger & rooms */
+/* pages: ledger & shopping */
 .pagehead{font-family:"Klee One",serif;font-size:24px;margin:24px 0 16px;display:flex;align-items:baseline;gap:10px}
 .pagehead small{font-family:"Zen Maru Gothic";font-size:13px;color:var(--sub)}
 .card{background:var(--card);border:1.5px solid var(--line);border-radius:14px;box-shadow:var(--shadow);padding:20px 14px 12px;position:relative;margin-bottom:20px}
@@ -165,11 +165,22 @@ h1{font-family:"Klee One",serif;font-size:30px;margin:4px 0}
 .pchip{border:1.5px solid var(--line);background:#fff;border-radius:99px;padding:4px 13px;font-size:14px}
 .pchip.on{background:var(--ink);color:#fff}
 .pchk{font-size:14px;display:flex;align-items:center;gap:4px}
-.room-card{cursor:pointer}
-.room{display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:4px 0}
 .guest{background:#f6dfd8;border-radius:99px;padding:1px 10px;font-size:13px}
-.roomrow{display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:8px;border:1.5px dashed #d9cfbf;border-radius:10px;margin:6px 0;color:var(--ink)}
-.roomrow .x{margin-left:auto;border:none;background:none;color:var(--red);font-size:16px}
+.shopit{display:flex;gap:10px;align-items:flex-start;padding:9px 4px;border-bottom:1px dashed var(--grid);cursor:pointer;border-radius:8px}
+.shopit:hover{background:#faf5ea}
+.shopit.got .ttl{text-decoration:line-through;color:var(--sub)}
+.shopit .chk{padding:2px 4px 6px 0}
+.shopit .chk input{width:20px;height:20px;accent-color:var(--red)}
+.shopit .pic{width:64px;height:64px;object-fit:cover;border-radius:8px;border:1px solid var(--grid);flex:none}
+.shopit .sb{flex:1;min-width:0}
+.shopit .sub{font-size:12.5px;color:var(--sub);margin-top:2px}
+.shopit .sub small{font-size:11px}
+.shopit .meta{margin-top:5px}
+.sgrp{margin:6px 0 4px}
+.sgh{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:7px 8px;background:#f6efdf;border-radius:10px;cursor:pointer;font-size:15px}
+.sgh .bud{margin-left:auto}
+.sgh .gedit{border:none;background:none;font-size:18px;padding:0 4px;color:var(--ink)}
+.sgb{margin-left:12px;padding-left:8px;border-left:2px dotted #d9cfbf}
 .kv{display:grid;grid-template-columns:auto 1fr;gap:2px 12px;font-size:14px;margin:8px 0 4px}
 .kv dt{color:var(--sub);font-size:12.5px;padding-top:1px}
 .kv dd{margin:0}
@@ -245,13 +256,17 @@ const fb = initializeApp(firebaseConfig);
 const db = initializeFirestore(fb, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) });
 const col = collection(db, "trips", tripId, "items");
 const expCol = collection(db, "trips", tripId, "expenses");
-const roomCol = collection(db, "trips", tripId, "rooms");
+const shopGroupCol = collection(db, "trips", tripId, "shopGroups");
+const shopItemCol = collection(db, "trips", tripId, "shopItems");
+/* 樂天市場商品搜尋（空字串＝不呼叫 API，只顯示搜尋按鈕）。到 webservice.rakuten.co.jp 申請後填入 */
+const RAKUTEN_APP_ID = "", RAKUTEN_ACCESS_KEY = "";
 const setRef = doc(db, "trips", tripId, "settings", "main");
 
 /* ---------- state ---------- */
 let items = [], synced = false;
-let expenses = [], rooms = [], rate = 0.21, rateBy = "";
+let expenses = [], shopGroups = [], shopItems = [], rate = 0.21, rateBy = "";
 let tab = localStorage.getItem("tab") || "plan";
+if (tab === "room") tab = "plan";
 const CATS = { food:"🍱 餐飲", transport:"🚃 交通", stay:"🏨 住宿", shop:"🛍️ 購物", ticket:"🎫 門票", other:"📦 其他" };
 const NIGHTS = TRIP.days.slice(0, -1);
 let me = localStorage.getItem("me");
@@ -296,13 +311,13 @@ function shell(){
     <button data-tab="plan">📅<span>行程</span></button>
     <button data-tab="money">💰<span>帳本</span></button>
     <button class="fab" id="addBtn" aria-label="新增">＋</button>
-    <button data-tab="room">🛏️<span>分房</span></button>
+    <button data-tab="shop">🛍️<span>購物</span></button>
     <button id="moreBtn">⋯<span>垃圾桶・分享</span></button>
   </nav>`;
   document.getElementById("meBtn").onclick = askWho;
   document.getElementById("addBtn").onclick = () => {
     if (tab === "money") return openExpense(null);
-    if (tab === "room") return openRoom((NIGHTS.find(d => !roomOf(d).hotel)) || NIGHTS[0]);
+    if (tab === "shop") return openShopItem(null);
     openEdit(null, { day: curDay, group: filter === "B" ? "B" : "A" });
   };
   document.getElementById("moreBtn").onclick = openMore;
@@ -383,6 +398,19 @@ function hoursWarn(i){
   return ok ? "" : "營業時間外";
 }
 
+const dirURL = (from, to) => `https://www.google.com/maps/dir/?api=1&${from ? `origin=${encodeURIComponent(from)}&` : ""}destination=${encodeURIComponent(to)}&travelmode=transit`;
+function goNext(a){
+  const w = window.open("", "_blank");
+  const go = url => { if (w) w.location.href = url; else location.href = url; };
+  const fallback = msg => { toast(msg); go(dirURL(a.dataset.from, a.dataset.to)); };
+  if (!navigator.geolocation) return fallback("無法定位，改用上一站出發");
+  toast("定位中…");
+  navigator.geolocation.getCurrentPosition(
+    p => go(dirURL(`${p.coords.latitude},${p.coords.longitude}`, a.dataset.to)),
+    () => fallback("無法取得目前位置，改用上一站出發"),
+    { enableHighAccuracy: false, timeout: 5000, maximumAge: 60000 });
+}
+
 function itemHTML(i, next){
   const n = jpNow(); let cls = "item";
   if (i.day === n.date && i.time) {
@@ -399,7 +427,7 @@ function itemHTML(i, next){
   } else body = `<div class="ttl">${esc(i.title)}</div>`;
   const hw = hoursWarn(i);
   const go = next && i.place && i.type !== "flight"
-    ? `<a class="map" target="_blank" rel="noopener" title="到「${esc(next.title)}」" href="https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(i.place)}&destination=${encodeURIComponent(next.place)}&travelmode=transit" onclick="event.stopPropagation()">🚃 到下一站</a>` : "";
+    ? `<a class="map go" target="_blank" rel="noopener" title="到「${esc(next.title)}」（用目前位置出發）" data-from="${esc(i.place)}" data-to="${esc(next.place)}" href="${dirURL(i.place, next.place)}">🚃 到下一站</a>` : "";
   return `<div class="${cls}" data-id="${i.id}"><div class="time">${t}</div><div>${body}
     <div class="meta"><span class="tag ${esc(i.type)}">${TYPES[i.type] || TYPES.other}</span>${i.warn ? `<span class="warn">⚠️ ${esc(i.warn)}</span>` : ""}${hw ? `<span class="warn">⚠️ ${hw}</span>` : ""}${i.type !== "flight" ? map : ""}${go}</div>
     ${i.hours ? `<div class="hrs">🕐 ${esc(i.hours)}</div>` : ""}
@@ -427,13 +455,14 @@ function renderDay(){
       </section>`).join("")}
     </div>`;
   document.querySelectorAll(".item").forEach(el => el.onclick = () => openEdit(items.find(i => i.id === el.dataset.id)));
+  document.querySelectorAll("a.go").forEach(a => a.onclick = e => { e.preventDefault(); e.stopPropagation(); goNext(a); });
   document.querySelectorAll(".add").forEach(b => b.onclick = () => openEdit(null, { day: curDay, group: b.dataset.g }));
 }
 
 function renderAll(){
   renderTop();
   if (tab === "money") renderMoney();
-  else if (tab === "room") renderRooms();
+  else if (tab === "shop") renderShop();
   else { renderDays(); renderDay(); }
 }
 
@@ -499,6 +528,7 @@ function openEdit(it, preset = {}){
 
 function openTrash(){
   const di = items.filter(i => i.deleted), de = expenses.filter(e => e.deleted);
+  const ds = shopItems.filter(i => i.deleted), dg = shopGroups.filter(g => g.deleted);
   const row = (k, x, label) => `<div class="trash-it"><span>${label}<br><small style="color:var(--sub)">${esc(x.updatedBy||"")} 刪除・${ago(x.updatedAt)}</small></span>
       <button data-r="${k}:${x.id}">還原</button><button data-x="${k}:${x.id}">永久刪除</button></div>`;
   open(`<h2>🗑️ 垃圾桶</h2>
@@ -506,11 +536,15 @@ function openTrash(){
     ${di.length ? di.map(i => row("i", i, `${dLabel(i.day)} ${esc(i.title)}`)).join("") : `<p class="empty">沒有刪除的行程</p>`}
     <h3 style="font-size:15px;margin:14px 0 6px">💰 帳本</h3>
     ${de.length ? de.map(e => row("e", e, `${dLabel(e.date)} ${esc(e.title)}・${e.currency==="JPY"?"¥":"NT$"} ${fmt(e.amount)}`)).join("") : `<p class="empty">沒有刪除的帳目</p>`}
+    <h3 style="font-size:15px;margin:14px 0 6px">🛍️ 購物</h3>
+    ${dg.map(g => row("g", g, `📁 群組 ${esc(g.name)}`)).join("")}${ds.map(i => row("s", i, esc(i.name))).join("") || (dg.length ? "" : `<p class="empty">沒有刪除的商品</p>`)}
     <div class="btns"><button class="btn pri" id="closeT">關閉</button></div>`);
-  const ref = s => { const [k, id] = s.split(":"); return doc(k === "e" ? expCol : col, id); };
+  const ref = s => { const [k, id] = s.split(":"); return doc({ e: expCol, g: shopGroupCol, s: shopItemCol }[k] || col, id); };
   document.getElementById("closeT").onclick = close;
   sheet.querySelectorAll("[data-r]").forEach(b => b.onclick = async () => {
-    await updateDoc(ref(b.dataset.r), { deleted: false, updatedBy: me || "", updatedAt: serverTimestamp() }); toast("已還原"); openTrash(); });
+    const patch = { deleted: false, updatedBy: me || "", updatedAt: serverTimestamp() };
+    if (b.dataset.r.startsWith("g:")) { const g = shopGroups.find(x => x.id === b.dataset.r.slice(2)); if (g?.parentId && !gById(g.parentId)) patch.parentId = null; }
+    await updateDoc(ref(b.dataset.r), patch); toast("已還原"); openTrash(); });
   sheet.querySelectorAll("[data-x]").forEach(b => b.onclick = async () => {
     if (!confirm("永久刪除後無法復原，確定嗎？")) return;
     await deleteDoc(ref(b.dataset.x)); toast("已永久刪除"); openTrash(); });
@@ -518,7 +552,7 @@ function openTrash(){
 
 function openMore(){
   open(`<h2>⋯ 更多</h2><div class="who">
-    <button id="mTrash">🗑️ 垃圾桶（行程・帳本）</button>
+    <button id="mTrash">🗑️ 垃圾桶（行程・帳本・購物）</button>
     <button id="mShare">🔗 分享旅伴連結</button></div>
     <div class="btns"><button class="btn pri" id="mClose">關閉</button></div>`);
   document.getElementById("mTrash").onclick = openTrash;
@@ -669,80 +703,189 @@ function openRate(){
   };
 }
 
-/* ---------- rooms ---------- */
-const defRoom = d => ({ date: d, hotel: "", address: "", checkin: "", checkout: "", confirmation: "", rooms: [{ guests: ["兔子","雅棋"] }, { guests: ["阿勳"] }] });
-const roomOf = d => rooms.find(r => r.id === d) || { id: d, ...defRoom(d), isDefault: true };
+/* ---------- shopping ---------- */
+const shopOk = x => !x.deleted;
+const sortO = arr => arr.sort((a, b) => (a.order || 0) - (b.order || 0) || String(a.name).localeCompare(String(b.name)));
+const kids = pid => sortO(shopGroups.filter(g => shopOk(g) && (g.parentId || null) === (pid || null)));
+const gById = id => shopGroups.find(g => g.id === id && shopOk(g));
+const itemsIn = gid => shopItems.filter(i => shopOk(i) && (gById(i.groupId) ? i.groupId : "") === (gid || ""));
+function subtree(gid){ const out = [gid]; kids(gid).forEach(k => out.push(...subtree(k.id))); return out; }
+function groupOptions(excl, sel){
+  const ex = excl ? subtree(excl) : [];
+  const walk = (pid, d) => kids(pid).filter(g => !ex.includes(g.id)).flatMap(g =>
+    [`<option value="${g.id}" ${g.id === sel ? "selected" : ""}>${"　".repeat(d)}${esc(g.name)}</option>`, ...walk(g.id, d + 1)]);
+  return `<option value="">（最上層／未分類）</option>` + walk(null, 0).join("");
+}
+let shopCollapsed = {};
+try { shopCollapsed = JSON.parse(localStorage.getItem("shopCollapsed") || "{}"); } catch {}
+const shopQ = n => encodeURIComponent(n);
+const yen = n => `¥${fmt(n)}`;
+const withTWD = n => `${yen(n)}<small> ≈ NT$ ${fmt(n * rate)}</small>`;
 
-function renderRooms(){
-  const tapes = ["y", "p", "g", "", "y"];
-  document.getElementById("view").innerHTML = `<div class="pagehead">🛏️ 住宿・分房<small>點卡片修改</small></div>
-  ${NIGHTS.map((d, i) => {
-    const r = roomOf(d), q = r.address || r.hotel;
-    const missing = TRIP.people.filter(p => !(r.rooms || []).some(x => (x.guests || []).includes(p)));
-    return `<section class="card room-card" data-r="${d}"><div class="tape ${tapes[i]}"></div>
-      <h3>🌙 ${dLabel(d)} 晚<span class="r muted">Day ${i+1} → ${i+2}</span></h3>
-      <div class="ttl">${r.hotel ? esc(r.hotel) : `<span class="muted">🏨 尚未填寫飯店，點這裡填</span>`}</div>
-      ${q ? `<div class="meta">${r.address ? `<span class="muted">${esc(r.address)}</span>` : ""}<a class="map" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}" onclick="event.stopPropagation()">📍 地圖</a></div>` : ""}
-      ${r.checkin || r.checkout || r.confirmation ? `<dl class="kv">
-        ${r.checkin ? `<dt>入住</dt><dd>${esc(r.checkin)}</dd>` : ""}${r.checkout ? `<dt>退房</dt><dd>${esc(r.checkout)}</dd>` : ""}
-        ${r.confirmation ? `<dt>確認碼</dt><dd>${esc(r.confirmation)}</dd>` : ""}</dl>` : ""}
-      ${(r.rooms || []).map((x, k) => `<div class="room"><span class="muted">房 ${k+1}</span>${(x.guests || []).map(g => `<span class="guest">${esc(g)}</span>`).join("") || `<span class="muted">（空房）</span>`}</div>`).join("")}
-      ${missing.length ? `<div class="meta"><span class="warn">⚠️ ${esc(missing.join("、"))} 還沒分到房</span></div>` : ""}
-      ${r.updatedBy ? `<div class="by">✎ ${esc(r.updatedBy)}・${ago(r.updatedAt)}</div>` : ""}
-    </section>`; }).join("")}`;
-  document.querySelectorAll(".room-card").forEach(el => el.onclick = () => openRoom(el.dataset.r));
+function shopItemHTML(i){
+  const hasP = i.priceMed > 0;
+  const over = hasP && i.budget > 0 && i.priceMed > i.budget;
+  const q = shopQ(i.name);
+  return `<div class="shopit ${i.bought ? "got" : ""}" data-id="${i.id}">
+    <label class="chk"><input type="checkbox" data-chk="${i.id}" ${i.bought ? "checked" : ""}></label>
+    ${i.image ? `<img class="pic" src="${esc(i.image)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : ""}
+    <div class="sb"><div class="ttl">${esc(i.name)}${i.qty > 1 ? ` ×${i.qty}` : ""}</div>
+      <div class="sub">${(i.forWho || []).map(p => `<span class="guest">${esc(p)}</span>`).join("")}${i.note ? ` ${esc(i.note)}` : ""}</div>
+      ${i.budget > 0 ? `<div class="sub">預算 ${withTWD(i.budget)}</div>` : ""}
+      ${hasP ? `<div class="sub">${over ? "⚠️ " : ""}${yen(i.priceMin)}–${yen(i.priceMax)}（中位 ${yen(i.priceMed)}）≈ NT$ ${fmt(i.priceMed * rate)}</div>` : ""}
+      ${i.bought ? `<div class="sub pos">✅ ${esc(i.boughtBy || "")} 買了${i.boughtPrice > 0 ? `・${withTWD(i.boughtPrice)}` : ""}</div>` : ""}
+      <div class="meta"><a class="map" target="_blank" rel="noopener" href="https://search.rakuten.co.jp/search/mall/${q}/">樂天</a><a class="map" target="_blank" rel="noopener" href="https://search.kakaku.com/${q}/">價格.com</a><a class="map" target="_blank" rel="noopener" href="https://www.google.com/search?q=${q}">Google</a></div>
+    </div></div>`;
 }
 
-function openRoom(d){
+/* section: "u" = 未買, "b" = 已買 */
+function shopTree(pid, sec, depth){
+  let html = "";
+  const want = i => sec === "b" ? i.bought : !i.bought;
+  for (const g of kids(pid)) {
+    const ids = subtree(g.id), all = shopItems.filter(i => shopOk(i) && ids.includes(i.groupId));
+    const mine = all.filter(want);
+    if (sec === "b" && !mine.length) continue;
+    const un = all.filter(i => !i.bought).length, bud = mine.reduce((s, i) => s + (i.budget || 0), 0);
+    const key = sec + ":" + g.id, col = !!shopCollapsed[key];
+    html += `<div class="sgrp" style="--d:${depth}"><div class="sgh" data-gk="${key}"><span class="arr">${col ? "▸" : "▾"}</span><b>${esc(g.name)}</b>
+      <span class="muted">${un}/${all.length} 未買</span>${bud > 0 ? `<span class="muted bud">${withTWD(bud)}</span>` : ""}
+      <button class="gedit" data-ge="${g.id}" aria-label="群組選項">⋯</button></div>
+      ${col ? "" : `<div class="sgb">${shopTree(g.id, sec, depth + 1)}${mine.filter(i => i.groupId === g.id).map(shopItemHTML).join("")}</div>`}</div>`;
+  }
+  return html;
+}
+
+function renderShop(){
+  const live = shopItems.filter(shopOk), un = live.filter(i => !i.bought);
+  const loose = sec => itemsIn(null).filter(i => sec === "b" ? i.bought : !i.bought).map(shopItemHTML).join("");
+  const sect = (sec, title, tape) => {
+    const body = shopTree(null, sec, 0) + loose(sec);
+    return `<section class="card"><div class="tape ${tape}"></div><h3>${title}</h3>${body || `<div class="empty">${sec === "b" ? "還沒有買任何東西" : "清單是空的，按下方 ＋ 新增商品"}</div>`}</section>`;
+  };
+  document.getElementById("view").innerHTML = `
+    <div class="pagehead">🛍️ 購物清單<small>${un.length} 未買／共 ${live.length}</small></div>
+    ${sect("u", "🛒 未買", "y")}${sect("b", "✅ 已買", "g")}
+    <button class="add" id="addGrp">＋ 新增群組</button>`;
+  const v = document.getElementById("view");
+  v.querySelectorAll("[data-gk]").forEach(el => el.onclick = () => {
+    shopCollapsed[el.dataset.gk] = !shopCollapsed[el.dataset.gk];
+    localStorage.setItem("shopCollapsed", JSON.stringify(shopCollapsed)); renderShop(); });
+  v.querySelectorAll("[data-ge]").forEach(b => b.onclick = e => { e.stopPropagation(); openGroup(gById(b.dataset.ge)); });
+  v.querySelectorAll("[data-chk]").forEach(b => { b.onclick = e => e.stopPropagation(); b.onchange = () => toggleBought(b.dataset.chk, b.checked); });
+  v.querySelectorAll(".shopit").forEach(el => el.onclick = e => { if (!e.target.closest("a,label")) openShopItem(shopItems.find(i => i.id === el.dataset.id)); });
+  document.getElementById("addGrp").onclick = () => openGroup(null);
+}
+
+async function toggleBought(id, on){
+  if (!me) { askWho(); return renderShop(); }
+  try { await updateDoc(doc(shopItemCol, id), { bought: on, boughtBy: on ? me : "", updatedBy: me, updatedAt: serverTimestamp() }); }
+  catch (err) { toast("儲存失敗：" + err.code); }
+}
+
+/* Rakuten Ichiba search -> image + price stats (needs RAKUTEN_APP_ID & RAKUTEN_ACCESS_KEY) */
+async function rakutenLookup(name){
+  if (!RAKUTEN_APP_ID) return null;
+  const u = new URL("https://openapi.rakuten.co.jp/ichibams/api/IchibaItem/Search/20220601");
+  u.search = new URLSearchParams({ applicationId: RAKUTEN_APP_ID, accessKey: RAKUTEN_ACCESS_KEY, keyword: name, hits: 30, format: "json", formatVersion: 2, imageFlag: 1 });
+  const r = await fetch(u); if (!r.ok) throw new Error("rakuten " + r.status);
+  const items = ((await r.json()).Items || []).map(x => x.Item || x);
+  const prices = items.map(x => Number(x.itemPrice)).filter(p => p > 0).sort((a, b) => a - b);
+  if (!prices.length) return null;
+  const m = prices.length >> 1, med = prices.length % 2 ? prices[m] : Math.round((prices[m - 1] + prices[m]) / 2);
+  const im = items.map(x => x.mediumImageUrls?.[0]).map(x => typeof x === "string" ? x : x?.imageUrl).find(Boolean) || "";
+  return { image: im.replace(/^http:/, "https:").slice(0, 500), priceMin: prices[0], priceMed: med, priceMax: prices.at(-1) };
+}
+
+function openShopItem(it, preset = {}){
   if (!me) return askWho();
-  const r = roomOf(d);
-  let draft = (r.rooms || []).map(x => ({ guests: [...(x.guests || [])] }));
-  open(`<h2>🛏️ ${dLabel(d)} 晚</h2>
-    <form id="rmf">
-      <label class="f">飯店名稱<input name="hotel" maxlength="120" value="${esc(r.hotel)}"></label>
-      <label class="f">地址（會附地圖連結）<input name="address" maxlength="200" value="${esc(r.address)}"></label>
+  const v = it || { qty: 1, forWho: [], groupId: preset.groupId || "" };
+  let who = [...(v.forWho || [])];
+  open(`<h2>${it ? "✏️ 修改商品" : "＋ 新增商品"}</h2>
+    <form id="sf">
+      <label class="f">商品名稱 *（也會拿來搜尋）<input name="name" required maxlength="120" value="${esc(v.name)}" placeholder="例：ポケモン カード"></label>
       <div class="row">
-        <label class="f">入住時間<input type="time" name="checkin" value="${esc(r.checkin)}"></label>
-        <label class="f">退房時間<input type="time" name="checkout" value="${esc(r.checkout)}"></label>
+        <label class="f">數量<input name="qty" type="number" inputmode="numeric" min="1" max="999" value="${esc(v.qty || 1)}"></label>
+        <label class="f">預算（日圓）<input name="budget" type="number" inputmode="numeric" min="0" step="1" value="${v.budget > 0 ? esc(v.budget) : ""}"></label>
       </div>
-      <label class="f">訂房確認碼<input name="confirmation" maxlength="60" value="${esc(r.confirmation)}"></label>
-      <div class="f">分房（點名字切換，一人只會在一間）<div id="rmList"></div>
-        <button type="button" class="add" id="addRm">＋ 加一間房</button></div>
-      <div class="f">同一間飯店？一起套用到：<div class="ppl">${NIGHTS.filter(x => x !== d).map(x => `<label class="pchk"><input type="checkbox" name="also" value="${x}">${dLabel(x)}</label>`).join("")}</div></div>
+      <div class="f">幫誰買<div class="ppl" id="whoP"></div></div>
+      <label class="f">放在哪個群組<select name="groupId">${groupOptions(null, v.groupId)}</select></label>
+      <label class="f">備註<input name="note" maxlength="200" value="${esc(v.note)}"></label>
+      ${it ? `<label class="f">實際購買價格（日圓，買了再填）<input name="boughtPrice" type="number" inputmode="numeric" min="0" step="1" value="${v.boughtPrice > 0 ? esc(v.boughtPrice) : ""}"></label>` : ""}
       <div class="btns">
-        ${r.isDefault ? "" : `<button type="button" class="btn del" id="delRm">清空</button>`}
-        <button type="button" class="btn" id="cancelRm">取消</button>
+        ${it ? `<button type="button" class="btn del" id="delS">刪除</button>` : ""}
+        <button type="button" class="btn" id="cancelS">取消</button>
         <button class="btn pri">儲存</button>
       </div>
     </form>`);
   const draw = () => {
-    const box = document.getElementById("rmList");
-    box.innerHTML = draft.map((x, k) => `<div class="roomrow"><span class="muted">房 ${k+1}</span>
-      ${TRIP.people.map(p => `<button type="button" class="pchip ${x.guests.includes(p) ? "on" : ""}" data-k="${k}" data-p="${p}">${p}</button>`).join("")}
-      <button type="button" class="x" data-x="${k}" aria-label="移除這間">✕</button></div>`).join("") || `<div class="empty">還沒有房間</div>`;
-    box.querySelectorAll("[data-p]").forEach(b => b.onclick = () => {
-      const k = +b.dataset.k, p = b.dataset.p;
-      if (draft[k].guests.includes(p)) draft[k].guests = draft[k].guests.filter(q => q !== p);
-      else draft.forEach((x, n) => x.guests = n === k ? TRIP.people.filter(q => q === p || x.guests.includes(q)) : x.guests.filter(q => q !== p));
-      draw(); });
-    box.querySelectorAll("[data-x]").forEach(b => b.onclick = () => { draft.splice(+b.dataset.x, 1); draw(); });
+    const box = document.getElementById("whoP");
+    box.innerHTML = TRIP.people.map(p => `<button type="button" class="pchip ${who.includes(p) ? "on" : ""}" data-p="${p}">${p}</button>`).join("");
+    box.querySelectorAll("[data-p]").forEach(b => b.onclick = () => { const p = b.dataset.p; who = who.includes(p) ? who.filter(q => q !== p) : [...who, p]; draw(); });
   };
   draw();
-  document.getElementById("addRm").onclick = () => { if (draft.length < 6) { draft.push({ guests: [] }); draw(); } };
-  document.getElementById("cancelRm").onclick = close;
-  if (!r.isDefault) document.getElementById("delRm").onclick = async () => {
-    if (!confirm(`清空 ${dLabel(d)} 晚的住宿資料？（會回到預設分房）`)) return;
-    await deleteDoc(doc(roomCol, d)); close(); toast("已清空");
+  document.getElementById("cancelS").onclick = close;
+  if (it) document.getElementById("delS").onclick = async () => {
+    if (!confirm(`把「${it.name}」移到垃圾桶？（可以還原）`)) return;
+    await updateDoc(doc(shopItemCol, it.id), { deleted: true, updatedBy: me, updatedAt: serverTimestamp() });
+    close(); toast("已移到垃圾桶");
   };
-  document.getElementById("rmf").onsubmit = async ev => {
+  document.getElementById("sf").onsubmit = async ev => {
     ev.preventDefault();
-    const fd = new FormData(ev.target), g = k => String(fd.get(k) || "").trim();
-    const data = { hotel: g("hotel"), address: g("address"), checkin: g("checkin"), checkout: g("checkout"), confirmation: g("confirmation"),
-      rooms: draft.filter(x => x.guests.length), updatedBy: me, updatedAt: serverTimestamp() };
+    const d = Object.fromEntries(new FormData(ev.target));
+    const data = { name: d.name.trim(), qty: Math.max(1, Math.round(Number(d.qty) || 1)), forWho: TRIP.people.filter(p => who.includes(p)),
+      note: d.note.trim(), budget: Math.max(0, Math.round(Number(d.budget) || 0)), groupId: d.groupId || "", updatedBy: me, updatedAt: serverTimestamp() };
+    if (it) data.boughtPrice = Math.max(0, Math.round(Number(d.boughtPrice) || 0));
+    if (!data.name) return;
     try {
-      const b = writeBatch(db);
-      [d, ...fd.getAll("also")].forEach(n => b.set(doc(roomCol, n), { ...data, date: n }));
-      await b.commit(); close(); toast("已儲存");
+      let ref;
+      if (it) { ref = doc(shopItemCol, it.id); await updateDoc(ref, data); }
+      else ref = await addDoc(shopItemCol, { ...data, bought: false, boughtBy: "", boughtPrice: 0, image: "", priceMin: 0, priceMed: 0, priceMax: 0,
+        deleted: false, order: Date.now() % 1e9, createdBy: me, createdAt: serverTimestamp() });
+      close(); toast(it ? "已更新" : "已新增");
+      if (RAKUTEN_APP_ID && (!it || it.name !== data.name || !it.priceAt)) {
+        rakutenLookup(data.name).then(p => p && updateDoc(ref, { ...p, priceAt: serverTimestamp() })).catch(e => { console.warn(e); toast("樂天查價失敗"); });
+      }
+    } catch (err) { alert("儲存失敗：" + err.message); }
+  };
+}
+
+function openGroup(g){
+  if (!me) return askWho();
+  const v = g || { name: "", parentId: null };
+  open(`<h2>${g ? "✏️ 群組選項" : "＋ 新增群組"}</h2>
+    <form id="gf">
+      <label class="f">群組名稱 *<input name="name" required maxlength="120" value="${esc(v.name)}" placeholder="例：藥妝"></label>
+      <label class="f">放在哪個群組底下<select name="parentId">${groupOptions(g?.id, v.parentId)}</select></label>
+      ${g ? `<div class="btns"><button type="button" class="btn" id="gAddG">＋ 子群組</button><button type="button" class="btn" id="gAddI">＋ 商品</button></div>` : ""}
+      <div class="btns">
+        ${g ? `<button type="button" class="btn del" id="delG">刪除</button>` : ""}
+        <button type="button" class="btn" id="cancelG">取消</button>
+        <button class="btn pri">儲存</button>
+      </div>
+    </form>`);
+  document.getElementById("cancelG").onclick = close;
+  if (g) {
+    document.getElementById("gAddG").onclick = () => { openGroup(null); document.querySelector("#gf [name=parentId]").value = g.id; };
+    document.getElementById("gAddI").onclick = () => openShopItem(null, { groupId: g.id });
+    document.getElementById("delG").onclick = async () => {
+      const ids = subtree(g.id), gs = ids.length - 1, its = shopItems.filter(i => shopOk(i) && ids.includes(i.groupId)).length;
+      if (!confirm(gs || its ? `刪除「${g.name}」會連同 ${gs} 個子群組、${its} 件商品一起移到垃圾桶（可以還原）。確定嗎？` : `把「${g.name}」移到垃圾桶？`)) return;
+      const b = writeBatch(db), st = { deleted: true, updatedBy: me, updatedAt: serverTimestamp() };
+      ids.forEach(id => b.update(doc(shopGroupCol, id), st));
+      shopItems.filter(i => shopOk(i) && ids.includes(i.groupId)).forEach(i => b.update(doc(shopItemCol, i.id), st));
+      try { await b.commit(); close(); toast("已移到垃圾桶"); } catch (err) { alert("刪除失敗：" + err.message); }
+    };
+  }
+  document.getElementById("gf").onsubmit = async ev => {
+    ev.preventDefault();
+    const d = Object.fromEntries(new FormData(ev.target)), name = d.name.trim();
+    if (!name) return;
+    const data = { name, parentId: d.parentId || null, updatedBy: me, updatedAt: serverTimestamp() };
+    try {
+      if (g) await updateDoc(doc(shopGroupCol, g.id), data);
+      else await addDoc(shopGroupCol, { ...data, deleted: false, order: Date.now() % 1e9, createdBy: me, createdAt: serverTimestamp() });
+      close(); toast(g ? "已更新" : "已新增群組");
     } catch (err) { alert("儲存失敗：" + err.message); }
   };
 }
@@ -766,7 +909,8 @@ onSnapshot(col, snap => {
 }, err => { synced = false; renderTop(); toast("連線失敗：" + err.code); });
 const onErr = err => { console.error(err); toast("連線失敗：" + err.code); };
 onSnapshot(expCol, s => { expenses = s.docs.map(d => ({ id: d.id, ...d.data() })); if (tab === "money") renderMoney(); }, onErr);
-onSnapshot(roomCol, s => { rooms = s.docs.map(d => ({ id: d.id, ...d.data() })); if (tab === "room") renderRooms(); }, onErr);
+onSnapshot(shopGroupCol, s => { shopGroups = s.docs.map(d => ({ id: d.id, ...d.data() })); if (tab === "shop") renderShop(); }, onErr);
+onSnapshot(shopItemCol, s => { shopItems = s.docs.map(d => ({ id: d.id, ...d.data() })); if (tab === "shop") renderShop(); }, onErr);
 onSnapshot(setRef, s => { const v = s.data() || {}; rate = v.rate > 0 ? v.rate : 0.21; rateBy = v.updatedBy || ""; if (tab === "money") renderMoney(); }, onErr);
 
 setInterval(renderTop, 30e3);
