@@ -196,7 +196,12 @@ h1{font-family:"Klee One",serif;font-size:30px;margin:4px 0}
 .f{display:block;margin-bottom:10px;font-size:13px;color:var(--sub)}
 .f input,.f select,.f textarea{display:block;width:100%;margin-top:3px;font:inherit;font-size:16px;color:var(--ink);background:#fff;border:1.5px solid #d9cfbf;border-radius:8px;padding:7px 9px}
 .f textarea{min-height:64px;resize:vertical}
-.row{display:flex;gap:10px}.row .f{flex:1}
+.row{display:flex;gap:10px}.row .f{flex:1;min-width:0}
+.row.dc input,.row.dc select{width:100%;min-width:0}
+@media(max-width:520px){.row.dc{flex-direction:column;gap:0}}
+.sets{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
+.setb{border:1.5px solid var(--line);background:#fff;border-radius:99px;padding:1px 9px;font-size:12px;color:var(--sub)}
+.setb.on{background:#dcebd3;border-color:#8bb37a;color:#3c6a2c}
 .btns{display:flex;gap:8px;margin-top:14px}
 .btn{border:1.5px solid var(--line);border-radius:10px;padding:8px 14px;background:#fff;font-size:15px}
 .btn.pri{background:var(--ink);color:#fff;flex:1}
@@ -569,19 +574,22 @@ const cur = e => e.currency === "JPY" ? "¥" : "NT$";
 function ledger(){
   const list = expenses.filter(e => !e.deleted && e.amount > 0);
   const paid = {}, share = {}, cat = {};
-  TRIP.people.forEach(p => { paid[p] = 0; share[p] = 0; });
+  const adj = {}; let settledAmt = 0;
+  TRIP.people.forEach(p => { paid[p] = 0; share[p] = 0; adj[p] = 0; });
   let total = 0;
   for (const e of list) {
     const v = toTWD(e); total += v;
     if (e.payer in paid) paid[e.payer] += v;
     const sp = (e.split || []).filter(p => p in share), who = sp.length ? sp : TRIP.people;
     who.forEach(p => share[p] += v / who.length);
+    who.forEach(p => { if (p !== e.payer && (e.settled || []).includes(p) && e.payer in adj) { adj[p] += v / who.length; adj[e.payer] -= v / who.length; settledAmt += v / who.length; } });
     const c = CATS[e.category] ? e.category : "other";
     cat[c] = (cat[c] || 0) + v;
   }
   // minimum transfers: settle exact matches first, then greedy largest-first
   const cr = [], dt = [];
-  TRIP.people.forEach(p => { const b = paid[p] - share[p]; if (b > 0.5) cr.push([p, b]); else if (b < -0.5) dt.push([p, -b]); });
+  const bal = {}; TRIP.people.forEach(p => bal[p] = paid[p] - share[p] + adj[p]);
+  TRIP.people.forEach(p => { const b = bal[p]; if (b > 0.5) cr.push([p, b]); else if (b < -0.5) dt.push([p, -b]); });
   const tx = [];
   for (const d of dt) { const c = cr.find(c => Math.abs(c[1] - d[1]) < 0.5); if (c) { tx.push([d[0], c[0], d[1]]); c[1] = 0; d[1] = 0; } }
   const C = cr.filter(c => c[1] > 0.5).sort((a,b) => b[1]-a[1]), D = dt.filter(d => d[1] > 0.5).sort((a,b) => b[1]-a[1]);
@@ -592,11 +600,13 @@ function ledger(){
     D[i][1] -= m; C[j][1] -= m;
     if (D[i][1] < 0.5) i++; if (C[j][1] < 0.5) j++;
   }
-  return { list, paid, share, cat, total, tx };
+  return { list, paid, share, cat, total, tx, bal, settledAmt };
 }
 
 const expHTML = e => `<div class="exp" data-e="${e.id}"><div class="ic">${(CATS[e.category] || CATS.other).split(" ")[0]}</div>
   <div><div class="ttl">${esc(e.title)}</div><div class="sub">${esc(e.payer)} 付・${(e.split||[]).length >= TRIP.people.length ? "全員分" : esc((e.split||[]).join("、")) + " 分"}${e.note ? `・${esc(e.note)}` : ""}</div>
+  <div class="sets">${((e.split || []).length ? e.split : TRIP.people).filter(p => p !== e.payer).map(p => { const s = (e.settled || []).includes(p);
+    return `<button type="button" class="setb ${s ? "on" : ""}" data-set="${e.id}|${p}">${esc(p)} ${s ? "已結清" : "未結清"}</button>`; }).join("")}</div>
   ${e.updatedBy ? `<div class="by">✎ ${esc(e.updatedBy)}・${ago(e.updatedAt)}</div>` : ""}</div>
   <div class="amt">${cur(e)} ${fmt(e.amount)}${e.currency === "JPY" ? `<small>≈ NT$ ${fmt(e.amount * rate)}</small>` : ""}</div></div>`;
 
@@ -615,10 +625,11 @@ function renderMoney(){
   <section class="card"><div class="tape p"></div><h3>🤝 誰給誰多少</h3>
     ${L.tx.length ? L.tx.map(([f, t, m]) => `<div class="pay"><b>${esc(f)}</b><span class="arrow">→ 給 →</span><b>${esc(t)}</b><span class="amt">NT$ ${fmt(m)}<small class="muted">≈ ¥ ${fmt(m / rate)}</small></span></div>`).join("")
       : `<div class="empty">目前大家互不相欠 🎉</div>`}
+    ${L.settledAmt > 0.5 ? `<div class="muted" style="margin-top:6px">已結清的 NT$ ${fmt(L.settledAmt)} 不計入；在明細點人名可切換已結清／未結清</div>` : `<div class="muted" style="margin-top:6px">在明細點人名可標記已結清／未結清</div>`}
   </section>
   <section class="card"><div class="tape g"></div><h3>👛 各人花費</h3>
     <table class="ptable"><tr><th>旅伴</th><th>自己花的</th><th>先墊的</th><th>差額</th></tr>
-    ${TRIP.people.map(p => { const b = L.paid[p] - L.share[p];
+    ${TRIP.people.map(p => { const b = L.bal[p];
       return `<tr><td>${esc(p)}</td><td>${fmt(L.share[p])}</td><td>${fmt(L.paid[p])}</td><td class="${b >= 0.5 ? "pos" : b <= -0.5 ? "neg" : ""}">${b >= 0.5 ? "+" : ""}${fmt(b)}</td></tr>`; }).join("")}
     </table><div class="muted" style="margin-top:6px">單位 NT$；差額正數＝別人該還你，負數＝你該付別人</div>
   </section>
@@ -632,7 +643,15 @@ function renderMoney(){
   </section>`;
   document.getElementById("rateBtn").onclick = openRate;
   document.getElementById("addExp").onclick = () => openExpense(null);
-  document.querySelectorAll(".exp").forEach(el => el.onclick = () => openExpense(expenses.find(e => e.id === el.dataset.e)));
+  document.querySelectorAll(".exp").forEach(el => el.onclick = e => { if (e.target.closest("[data-set]")) return; openExpense(expenses.find(e => e.id === el.dataset.e)); });
+  document.querySelectorAll("[data-set]").forEach(b => b.onclick = async ev => {
+    ev.stopPropagation();
+    if (!me) return askWho();
+    const [id, p] = b.dataset.set.split("|"), x = expenses.find(e => e.id === id), cur = x.settled || [];
+    const next = TRIP.people.filter(q => q === p ? !cur.includes(p) : cur.includes(q));
+    try { await updateDoc(doc(expCol, id), { settled: next, updatedBy: me, updatedAt: serverTimestamp() }); }
+    catch (err) { toast("儲存失敗：" + err.code); }
+  });
 }
 
 function openExpense(x){
@@ -642,7 +661,7 @@ function openExpense(x){
   let split = [...(v.split || TRIP.people)];
   open(`<h2>${x ? "✏️ 修改帳目" : "💰 記一筆"}</h2>
     <form id="xf">
-      <div class="row">
+      <div class="row dc">
         <label class="f">日期<input type="date" name="date" required value="${esc(v.date)}"></label>
         <label class="f">分類<select name="category">${opt(CATS, v.category)}</select></label>
       </div>
@@ -677,7 +696,7 @@ function openExpense(x){
     ev.preventDefault();
     const d = Object.fromEntries(new FormData(ev.target));
     const data = { date: d.date, title: d.title.trim(), amount: Number(d.amount), currency: d.currency, payer: d.payer,
-      split: TRIP.people.filter(p => split.includes(p)), category: d.category, note: d.note.trim(), updatedBy: me, updatedAt: serverTimestamp() };
+      split: TRIP.people.filter(p => split.includes(p)), settled: (x?.settled || []).filter(p => split.includes(p) && p !== d.payer), category: d.category, note: d.note.trim(), updatedBy: me, updatedAt: serverTimestamp() };
     if (!data.title || !(data.amount > 0)) return alert("請填項目和金額");
     if (!data.split.length) return alert("至少要選一個人分攤");
     try {
