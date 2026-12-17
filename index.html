@@ -16,7 +16,7 @@
   --paper:#f7f2e7; --grid:#e6dfcf; --card:#fffdf8; --ink:#3b332e; --sub:#8a7f74;
   --red:#c8705c; --blue:#8db3c8; --green:#9dbf8b; --yellow:#efd48b; --pink:#e9b4a8;
   --line:#3b332e; --shadow:3px 4px 0 rgba(59,51,46,.12);
-  --grpA:#c8705c; --grpB:#5f8fa8; --grpALL:#7a9a5c;
+  --grpA:#c8705c; --grpB:#5f8fa8; --grpC:#b08ac0; --grpALL:#7a9a5c;
 }
 *{box-sizing:border-box}
 html,body{margin:0}
@@ -82,10 +82,11 @@ h1{font-family:"Klee One",serif;font-size:30px;margin:4px 0}
 /* lanes */
 .lanes{display:grid;gap:18px}
 @media(min-width:760px){.lanes.two{grid-template-columns:1fr 1fr}.lane.all{grid-column:1/-1}}
+@media(min-width:1000px){.lanes.two{grid-template-columns:1fr 1fr 1fr}}
 .lane{background:var(--card);border:1.5px solid var(--line);border-radius:14px;box-shadow:var(--shadow);padding:20px 14px 12px;position:relative}
 .lane h3{margin:0 0 10px;font-size:16px;display:flex;align-items:center;gap:6px}
 .lane h3 .dot{width:10px;height:10px;border-radius:50%}
-.lane.A .tape{background:rgba(200,112,92,.45)} .lane.B .tape{background:rgba(95,143,168,.45)} .lane.all .tape{background:rgba(157,191,139,.6)}
+.lane.A .tape{background:rgba(200,112,92,.45)} .lane.B .tape{background:rgba(95,143,168,.45)} .lane.C .tape{background:rgba(176,138,192,.5)} .lane.all .tape{background:rgba(157,191,139,.6)}
 .empty{color:var(--sub);font-size:13px;padding:6px 2px}
 .add{width:100%;margin-top:8px;border:1.5px dashed var(--sub);background:transparent;border-radius:10px;padding:7px;color:var(--sub);font-size:14px}
 .add:hover{border-color:var(--ink);color:var(--ink)}
@@ -236,7 +237,8 @@ const TRIP = {
   days: ["2027-01-08","2027-01-09","2027-01-10","2027-01-11","2027-01-12","2027-01-13"],
   start: "2027-01-08T12:50:00+08:00",
   people: ["兔子","雅棋","阿勳"],
-  groups: { A:"兔子&雅棋", B:"阿勳", ALL:"全員" },
+  members: ["兔子","雅棋","阿勳","阿維","晴晴"],  /* 全部成員：可選「我是誰」、購物清單對象；帳本只用 people */
+  groups: { A:"兔子&雅棋", B:"阿勳", C:"阿維&晴晴", ALL:"全員" },
 };
 const TYPES = { flight:"✈️ 航班", train:"🚃 交通", food:"🍱 吃", shop:"🛍️ 購物", spot:"📍 景點", tour:"🎫 跟團", stay:"🏨 住宿", other:"📝 其他" };
 const WD = "日一二三四五六";
@@ -318,7 +320,7 @@ function shell(){
   document.getElementById("addBtn").onclick = () => {
     if (tab === "money") return openExpense(null);
     if (tab === "shop") return openShopItem(null);
-    openEdit(null, { day: curDay, group: filter === "B" ? "B" : "A" });
+    openEdit(null, { day: curDay, group: ["A","B","C"].includes(filter) ? filter : "A" });
   };
   document.getElementById("moreBtn").onclick = openMore;
   document.querySelectorAll("[data-tab]").forEach(b => b.onclick = () => setTab(b.dataset.tab));
@@ -376,7 +378,7 @@ function renderDays(){
   document.getElementById("days").innerHTML = TRIP.days.map((d,i) =>
     `<button class="day ${d===curDay?"on":""} ${d===today?"today":""}" data-d="${d}"><small>Day ${i+1}</small>${dLabel(d)}</button>`).join("");
   document.querySelectorAll(".day").forEach(b => b.onclick = () => { curDay = b.dataset.d; renderAll(); });
-  const f = [["all","全部"],["A",TRIP.groups.A],["B",TRIP.groups.B]];
+  const f = [["all","全部"],["A",TRIP.groups.A],["B",TRIP.groups.B],["C",TRIP.groups.C]];
   document.getElementById("filters").innerHTML = f.map(([k,v]) => `<button class="chip ${filter===k?"on":""}" data-f="${k}">${v}</button>`).join("");
   document.querySelectorAll(".chip").forEach(b => b.onclick = () => { filter = b.dataset.f; localStorage.setItem("filter", filter); renderAll(); });
 }
@@ -442,9 +444,8 @@ function renderDay(){
   const lanes = [];
   const allItems = list.filter(i => i.group === "ALL");
   if (allItems.length) lanes.push(["ALL", allItems]);
-  if (filter !== "B") lanes.push(["A", list.filter(i => i.group === "A")]);
-  if (filter !== "A") lanes.push(["B", list.filter(i => i.group === "B")]);
-  const color = { A:"var(--grpA)", B:"var(--grpB)", ALL:"var(--grpALL)" };
+  ["A","B","C"].forEach(g => { if (filter === "all" || filter === g) lanes.push([g, list.filter(i => i.group === g)]); });
+  const color = { A:"var(--grpA)", B:"var(--grpB)", C:"var(--grpC)", ALL:"var(--grpALL)" };
   document.getElementById("dayview").innerHTML = `
     <div class="dayhead">Day ${idx+1}<small>${dLabel(curDay)}</small></div>
     <div class="lanes ${filter==="all" ? "two" : ""}">${lanes.map(([g, arr]) => `
@@ -474,7 +475,7 @@ mask.onclick = e => { if (e.target === mask && me) close(); };
 
 function askWho(){
   open(`<h2>👋 你是哪位旅伴？</h2><p style="color:var(--sub);font-size:14px;margin:0">之後你新增或修改的行程會記上你的名字。</p>
-    <div class="who">${TRIP.people.map(p => `<button data-p="${p}">${p}</button>`).join("")}</div>`);
+    <div class="who">${TRIP.members.map(p => `<button data-p="${p}">${p}</button>`).join("")}</div>`);
   sheet.querySelectorAll("[data-p]").forEach(b => b.onclick = () => { me = b.dataset.p; localStorage.setItem("me", me); close(); renderAll(); });
 }
 
@@ -637,7 +638,7 @@ function renderMoney(){
 function openExpense(x){
   if (!me) return askWho();
   const jd = jpNow().date;
-  const v = x || { date: TRIP.days.includes(jd) ? jd : curDay, currency: "JPY", payer: me, split: [...TRIP.people], category: "food" };
+  const v = x || { date: TRIP.days.includes(jd) ? jd : curDay, currency: "JPY", payer: TRIP.people.includes(me) ? me : TRIP.people[0], split: [...TRIP.people], category: "food" };
   let split = [...(v.split || TRIP.people)];
   open(`<h2>${x ? "✏️ 修改帳目" : "💰 記一筆"}</h2>
     <form id="xf">
@@ -820,7 +821,7 @@ function openShopItem(it, preset = {}){
     </form>`);
   const draw = () => {
     const box = document.getElementById("whoP");
-    box.innerHTML = TRIP.people.map(p => `<button type="button" class="pchip ${who.includes(p) ? "on" : ""}" data-p="${p}">${p}</button>`).join("");
+    box.innerHTML = TRIP.members.map(p => `<button type="button" class="pchip ${who.includes(p) ? "on" : ""}" data-p="${p}">${p}</button>`).join("");
     box.querySelectorAll("[data-p]").forEach(b => b.onclick = () => { const p = b.dataset.p; who = who.includes(p) ? who.filter(q => q !== p) : [...who, p]; draw(); });
   };
   draw();
@@ -833,7 +834,7 @@ function openShopItem(it, preset = {}){
   document.getElementById("sf").onsubmit = async ev => {
     ev.preventDefault();
     const d = Object.fromEntries(new FormData(ev.target));
-    const data = { name: d.name.trim(), qty: Math.max(1, Math.round(Number(d.qty) || 1)), forWho: TRIP.people.filter(p => who.includes(p)),
+    const data = { name: d.name.trim(), qty: Math.max(1, Math.round(Number(d.qty) || 1)), forWho: TRIP.members.filter(p => who.includes(p)),
       note: d.note.trim(), budget: Math.max(0, Math.round(Number(d.budget) || 0)), groupId: d.groupId || "", updatedBy: me, updatedAt: serverTimestamp() };
     if (it) data.boughtPrice = Math.max(0, Math.round(Number(d.boughtPrice) || 0));
     if (!data.name) return;
