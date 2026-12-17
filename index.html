@@ -177,6 +177,25 @@ h1{font-family:"Klee One",serif;font-size:30px;margin:4px 0}
 .shopit .sub{font-size:12.5px;color:var(--sub);margin-top:2px}
 .shopit .sub small{font-size:11px}
 .shopit .meta{margin-top:5px}
+.shopit .pic[data-zoom]{cursor:zoom-in}
+.rcb{font:inherit;font-size:12px;margin-top:4px;padding:2px 8px;border:1.5px dashed var(--line);border-radius:8px;background:#fffdf6;cursor:pointer}
+.rcb img{width:22px;height:22px;object-fit:cover;border-radius:4px;vertical-align:middle;margin-right:4px}
+.phr{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:4px}
+.phr img{width:72px;height:72px;object-fit:cover;border-radius:8px;border:1px solid var(--grid)}
+.zm{position:fixed;inset:0;z-index:70;background:rgba(20,16,12,.85);display:flex;align-items:center;justify-content:center;padding:12px;cursor:zoom-out}
+.zm img{max-width:100%;max-height:100%;border-radius:8px;background:#fff}
+.rv{position:fixed;inset:0;z-index:65;background:rgba(40,34,30,.6);display:flex;align-items:center;justify-content:center;padding:10px}
+.rvb{background:var(--card);border:1.5px solid var(--line);border-radius:16px;width:100%;max-width:960px;max-height:96vh;overflow:auto;display:flex;gap:14px;padding:14px}
+.rvb .rim{flex:1.2;min-width:0;text-align:center}
+.rvb .rim img{max-width:100%;max-height:80vh;border-radius:8px;border:1px solid var(--grid);cursor:zoom-in}
+.rvb .rtx{flex:1;min-width:0}
+.rvb h2{font-family:"Klee One",serif;margin:0 0 8px;font-size:18px}
+.rr{display:flex;gap:6px;align-items:flex-start;margin-bottom:6px}
+.rr .nm{flex:1;min-width:0}.rr .nm input{width:100%}.rr .nm small{display:block;color:var(--sub);font-size:11px}
+.rr .pr{width:84px}.rr input{font:inherit;padding:5px 6px;border:1.5px solid var(--line);border-radius:8px;background:#fffdf6;min-width:0}
+.rr .pr{width:84px}
+.rsum{font-weight:700;margin:8px 0;text-align:right}
+@media(max-width:700px){.rvb{flex-direction:column}.rvb .rim img{max-height:42vh}}
 .sgrp{margin:6px 0 4px}
 .sgh{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:7px 8px;background:#f6efdf;border-radius:10px;cursor:pointer;font-size:15px}
 .sgh .bud{margin-left:auto}
@@ -267,6 +286,8 @@ const shopGroupCol = collection(db, "trips", tripId, "shopGroups");
 const shopItemCol = collection(db, "trips", tripId, "shopItems");
 /* 樂天市場商品搜尋（空字串＝不呼叫 API，只顯示搜尋按鈕）。到 webservice.rakuten.co.jp 申請後填入 */
 const RAKUTEN_APP_ID = "", RAKUTEN_ACCESS_KEY = "";
+/* Gemini (free tier, no billing): product-name lookup from photo + receipt OCR/translation */
+const GEMINI_URL = "https://tokyo-ai.zhunkai1230.workers.dev";
 const setRef = doc(db, "trips", tripId, "settings", "main");
 
 /* ---------- state ---------- */
@@ -742,18 +763,104 @@ const shopQ = n => encodeURIComponent(n);
 const yen = n => `¥${fmt(n)}`;
 const withTWD = n => `${yen(n)}<small> ≈ NT$ ${fmt(n * rate)}</small>`;
 
+/* ---- images + Gemini ---- */
+function shrinkImg(file, maxSide, limit){
+  return new Promise((res, rej) => {
+    const url = URL.createObjectURL(file), im = new Image();
+    im.onload = () => {
+      URL.revokeObjectURL(url);
+      let s = Math.min(1, maxSide / Math.max(im.width, im.height)), q = .78, out = "";
+      for (let t = 0; t < 8; t++) {
+        const c = document.createElement("canvas"); c.width = Math.max(1, Math.round(im.width * s)); c.height = Math.max(1, Math.round(im.height * s));
+        c.getContext("2d").drawImage(im, 0, 0, c.width, c.height);
+        out = c.toDataURL("image/jpeg", q); if (out.length <= limit) break;
+        q = Math.max(.5, q - .07); s *= .85;
+      }
+      out.length <= limit ? res(out) : rej(new Error("圖片太大，請換一張"));
+    };
+    im.onerror = () => { URL.revokeObjectURL(url); rej(new Error("無法讀取這張圖片")); };
+    im.src = url;
+  });
+}
+async function gemini(prompt, dataUrl, schema){
+  const r = await fetch(GEMINI_URL, {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ contents: [{ parts: [{ text: prompt }, { inline_data: { mime_type: "image/jpeg", data: dataUrl.split(",")[1] } }] }],
+      generationConfig: { responseMimeType: "application/json", responseSchema: schema } }) });
+  if (!r.ok) throw new Error(r.status === 429 ? "辨識次數用完了，請稍後再試" : "辨識失敗（" + r.status + "）");
+  const j = await r.json();
+  return JSON.parse((j.candidates?.[0]?.content?.parts || []).map(p => p.text || "").join(""));
+}
+const idProduct = url => gemini("這是一張商品照片（可能在日本購買）。請找出商品的正式名稱：name=包裝上的原文名稱（日文優先，含品牌，簡短，適合拿去搜尋）；zh=繁體中文（台灣用語）的名稱。看不出來就回傳空字串。", url,
+  { type: "OBJECT", properties: { name: { type: "STRING" }, zh: { type: "STRING" } }, required: ["name", "zh"] });
+const readReceipt = url => gemini("這是日本購物收據。列出每一個購買的商品：jp=收據上的原文，zh=翻成繁體中文（台灣用語），price=該列的金額（日圓整數；折扣列用負數）。不要列出小計、合計、稅額、付款方式、找零。", url,
+  { type: "OBJECT", properties: { items: { type: "ARRAY", items: { type: "OBJECT", properties: { jp: { type: "STRING" }, zh: { type: "STRING" }, price: { type: "INTEGER" } }, required: ["jp", "zh", "price"] } } }, required: ["items"] });
+function zoomImg(src){
+  const z = document.createElement("div"); z.className = "zm"; z.innerHTML = `<img src="${src}" alt="">`;
+  z.onclick = () => z.remove(); document.body.appendChild(z);
+}
+function openReceipt(id){
+  if (!me) return askWho();
+  const it0 = shopItems.find(i => i.id === id); if (!it0) return;
+  const ref = doc(shopItemCol, id);
+  let rec = it0.receipt || "", rows = (it0.receiptItems || []).map(x => ({ jp: x.jp || "", zh: x.zh || "", price: Number(x.price) || 0 })), busy = "", dirty = false;
+  const ov = document.createElement("div"); ov.className = "rv";
+  const sum = () => rows.reduce((s, r) => s + (Number(r.price) || 0), 0);
+  const stamp = () => ({ updatedBy: me, updatedAt: serverTimestamp() });
+  const draw = () => {
+    ov.innerHTML = `<div class="rvb"><div class="rim">${rec ? `<img id="rImg" src="${rec}" alt="收據">` : `<div class="empty">還沒有收據照片</div>`}</div>
+      <div class="rtx"><h2>🧾 ${esc(it0.name)}</h2>
+      ${busy ? `<div class="sub">⏳ ${busy}</div>` : ""}
+      ${rec ? `<div id="rRows">${rows.map((r, k) => `<div class="rr"><div class="nm"><input data-k="${k}" data-f="zh" value="${esc(r.zh)}" maxlength="120"><small>${esc(r.jp)}</small></div>
+        <input class="pr" data-k="${k}" data-f="price" type="number" inputmode="numeric" value="${r.price}"><button type="button" class="btn del" data-rm="${k}" aria-label="刪除此列">✕</button></div>`).join("") || `<div class="empty">還沒有辨識結果</div>`}</div>
+        <div class="rsum">合計 ${yen(sum())}<small> ≈ NT$ ${fmt(sum() * rate)}</small></div>` : ""}
+      <div class="btns"><label class="btn">${rec ? "換照片" : "📷 上傳／拍照"}<input type="file" id="rIn" accept="image/*" hidden></label>
+        ${rec ? `<button type="button" class="btn" id="rAI">🔄 重新辨識</button><button type="button" class="btn" id="rAdd">＋ 一列</button><button type="button" class="btn del" id="rDel">移除收據</button>` : ""}</div>
+      <div class="btns"><button type="button" class="btn" id="rClose">關閉</button>${rec ? `<button type="button" class="btn pri" id="rSave">儲存</button>` : ""}</div></div></div>`;
+    ov.querySelector("#rClose").onclick = () => ov.remove();
+    const g = s => ov.querySelector(s);
+    if (g("#rImg")) g("#rImg").onclick = () => zoomImg(rec);
+    g("#rIn").onchange = async e => { const f = e.target.files[0]; if (!f) return;
+      try { busy = "處理圖片…"; draw(); rec = await shrinkImg(f, 1600, 400000); rows = []; await ai(true); }
+      catch (err) { busy = ""; draw(); toast(err.message); } };
+    if (!rec) return;
+    g("#rAI").onclick = () => ai(false);
+    g("#rAdd").onclick = () => { rows.push({ jp: "", zh: "", price: 0 }); dirty = true; draw(); };
+    g("#rDel").onclick = async () => { if (!confirm("移除這張收據和辨識結果？")) return;
+      try { await updateDoc(ref, { receipt: "", receiptItems: [], ...stamp() }); ov.remove(); toast("已移除"); } catch (err) { toast("失敗：" + err.code); } };
+    ov.querySelectorAll("[data-k][data-f]").forEach(inp => inp.oninput = () => { const r = rows[inp.dataset.k]; r[inp.dataset.f] = inp.dataset.f === "price" ? Math.round(Number(inp.value) || 0) : inp.value; dirty = true;
+      const s = ov.querySelector(".rsum"); if (s) s.innerHTML = `合計 ${yen(sum())}<small> ≈ NT$ ${fmt(sum() * rate)}</small>`; });
+    ov.querySelectorAll("[data-rm]").forEach(b => b.onclick = () => { rows.splice(Number(b.dataset.rm), 1); dirty = true; draw(); });
+    g("#rSave").onclick = async () => {
+      try { await updateDoc(ref, { receipt: rec, receiptItems: rows.filter(r => r.zh.trim() || r.jp.trim()).slice(0, 60).map(r => ({ jp: r.jp.slice(0, 120), zh: r.zh.slice(0, 120), price: r.price })), ...stamp() }); dirty = false; ov.remove(); toast("收據已儲存"); }
+      catch (err) { toast("儲存失敗：" + (err.code || err.message)); }
+    };
+  };
+  const ai = async save => {
+    busy = "AI 辨識收據中…（約 5–15 秒）"; draw();
+    try { rows = (await readReceipt(rec)).items.slice(0, 60).map(r => ({ jp: r.jp || "", zh: r.zh || "", price: Math.round(r.price) || 0 })); busy = ""; dirty = true;
+      if (save) await updateDoc(ref, { receipt: rec, receiptItems: rows, ...stamp() });
+      draw(); if (!rows.length) toast("沒有辨識到品項，可手動新增"); }
+    catch (err) { busy = ""; draw(); toast(err.message || "辨識失敗");
+      if (save) { try { await updateDoc(ref, { receipt: rec, receiptItems: [], ...stamp() }); } catch {} } }
+  };
+  ov.onclick = e => { if (e.target === ov && (!dirty || confirm("有尚未儲存的修改，確定關閉？"))) ov.remove(); };
+  document.body.appendChild(ov); draw();
+}
+
 function shopItemHTML(i){
   const hasP = i.priceMed > 0;
   const over = hasP && i.budget > 0 && i.priceMed > i.budget;
   const q = shopQ(i.name);
   return `<div class="shopit ${i.bought ? "got" : ""}" data-id="${i.id}">
     <label class="chk"><input type="checkbox" data-chk="${i.id}" ${i.bought ? "checked" : ""}></label>
-    ${i.image ? `<img class="pic" src="${esc(i.image)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : ""}
+    ${i.photo ? `<img class="pic" data-zoom="${i.id}" src="${i.photo}" alt="">` : i.image ? `<img class="pic" src="${esc(i.image)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : ""}
     <div class="sb"><div class="ttl">${esc(i.name)}${i.qty > 1 ? ` ×${i.qty}` : ""}</div>
       <div class="sub">${(i.forWho || []).map(p => `<span class="guest">${esc(p)}</span>`).join("")}${i.note ? ` ${esc(i.note)}` : ""}</div>
       ${i.budget > 0 ? `<div class="sub">預算 ${withTWD(i.budget)}</div>` : ""}
       ${hasP ? `<div class="sub">${over ? "⚠️ " : ""}${yen(i.priceMin)}–${yen(i.priceMax)}（中位 ${yen(i.priceMed)}）≈ NT$ ${fmt(i.priceMed * rate)}</div>` : ""}
       ${i.bought ? `<div class="sub pos">✅ ${esc(i.boughtBy || "")} 買了${i.boughtPrice > 0 ? `・${withTWD(i.boughtPrice)}` : ""}</div>` : ""}
+      ${i.bought ? `<button type="button" class="rcb" data-rc="${i.id}">${i.receipt ? `<img src="${i.receipt}" alt="">` : "🧾 "}收據${i.receiptItems?.length ? `（${i.receiptItems.length} 項）` : i.receipt ? "" : "：上傳"}</button>` : ""}
       <div class="meta"><a class="map" target="_blank" rel="noopener" href="https://search.rakuten.co.jp/search/mall/${q}/">樂天</a><a class="map" target="_blank" rel="noopener" href="https://search.kakaku.com/${q}/">價格.com</a><a class="map" target="_blank" rel="noopener" href="https://www.google.com/search?q=${q}">Google</a></div>
     </div></div>`;
 }
@@ -812,7 +919,9 @@ function renderShop(){
   v.querySelectorAll("[data-addi]").forEach(b => b.onclick = () => openShopItem(null, { owner: b.dataset.addi }));
   v.querySelectorAll("[data-ge]").forEach(b => b.onclick = e => { e.stopPropagation(); openGroup(gById(b.dataset.ge)); });
   v.querySelectorAll("[data-chk]").forEach(b => { b.onclick = e => e.stopPropagation(); b.onchange = () => toggleBought(b.dataset.chk, b.checked); });
-  v.querySelectorAll(".shopit").forEach(el => el.onclick = e => { if (!e.target.closest("a,label")) openShopItem(shopItems.find(i => i.id === el.dataset.id)); });
+  v.querySelectorAll("[data-zoom]").forEach(im => im.onclick = e => { e.stopPropagation(); zoomImg(im.getAttribute("src")); });
+  v.querySelectorAll("[data-rc]").forEach(b => b.onclick = e => { e.stopPropagation(); openReceipt(b.dataset.rc); });
+  v.querySelectorAll(".shopit").forEach(el => el.onclick = e => { if (!e.target.closest("a,label,button,[data-zoom]")) openShopItem(shopItems.find(i => i.id === el.dataset.id)); });
   document.getElementById("addGrp").onclick = () => openGroup(null);
 }
 
@@ -839,10 +948,14 @@ async function rakutenLookup(name){
 function openShopItem(it, preset = {}){
   if (!me) return askWho();
   const v = it ? { ...it, owner: itemOwner(it) } : { qty: 1, forWho: [], groupId: preset.groupId || "", owner: preset.groupId ? gOwner(preset.groupId) : (preset.owner ?? (TRIP.people.includes(me) ? me : "")) };
-  let who = [...(v.forWho || [])];
+  let who = [...(v.forWho || [])], photo = v.photo || "";
   open(`<h2>${it ? "✏️ 修改商品" : "＋ 新增商品"}</h2>
     <form id="sf">
       <label class="f">商品名稱 *（也會拿來搜尋）<input name="name" required maxlength="120" value="${esc(v.name)}" placeholder="例：ポケモン カード"></label>
+      <div class="f">商品圖片（可拍照；名稱空白時會自動辨識）<div class="phr"><img id="phImg" alt="" ${photo ? `src="${photo}"` : "hidden"}>
+        <label class="btn">📷 選擇／拍照<input type="file" id="phIn" accept="image/*" hidden></label>
+        <button type="button" class="btn" id="phAI" ${photo ? "" : "hidden"}>🔍 辨識名稱</button><button type="button" class="btn del" id="phRm" ${photo ? "" : "hidden"}>移除圖片</button></div>
+        <div class="sub" id="phSt"></div></div>
       <div class="row">
         <label class="f">數量<input name="qty" type="number" inputmode="numeric" min="1" max="999" value="${esc(v.qty || 1)}"></label>
         <label class="f">預算（日圓）<input name="budget" type="number" inputmode="numeric" min="0" step="1" value="${v.budget > 0 ? esc(v.budget) : ""}"></label>
@@ -867,6 +980,19 @@ function openShopItem(it, preset = {}){
   const sfm = document.getElementById("sf");
   sfm.groupId.onchange = () => { if (sfm.groupId.value) sfm.owner.value = gOwner(sfm.groupId.value); sfm.owner.disabled = !!sfm.groupId.value; };
   sfm.groupId.onchange();
+  const phSt = document.getElementById("phSt"), phShow = () => { ["phImg", "phAI", "phRm"].forEach(k => document.getElementById(k).hidden = !photo); if (photo) document.getElementById("phImg").src = photo; };
+  const phIdent = async () => {
+    phSt.textContent = "⏳ AI 辨識商品中…";
+    try { const r = await idProduct(photo);
+      if (r.name) { if (!sfm.name.value.trim() || confirm(`把名稱改成「${r.name}」？`)) sfm.name.value = r.name; if (r.zh && !sfm.note.value.trim()) sfm.note.value = r.zh; phSt.textContent = "✅ 辨識：" + r.name + (r.zh ? `（${r.zh}）` : ""); }
+      else phSt.textContent = "沒辨識出商品名稱，請手動填寫"; }
+    catch (err) { phSt.textContent = "⚠️ " + (err.message || "辨識失敗") + "，請手動填寫"; }
+  };
+  document.getElementById("phIn").onchange = async e => { const f = e.target.files[0]; if (!f) return;
+    try { phSt.textContent = "處理圖片…"; photo = await shrinkImg(f, 900, 200000); phShow(); phSt.textContent = "";
+      if (!sfm.name.value.trim()) phIdent(); } catch (err) { phSt.textContent = "⚠️ " + err.message; } };
+  document.getElementById("phAI").onclick = phIdent;
+  document.getElementById("phRm").onclick = () => { photo = ""; phShow(); phSt.textContent = ""; };
   document.getElementById("cancelS").onclick = close;
   if (it) document.getElementById("delS").onclick = async () => {
     if (!confirm(`把「${it.name}」移到垃圾桶？（可以還原）`)) return;
@@ -877,7 +1003,7 @@ function openShopItem(it, preset = {}){
     ev.preventDefault();
     const d = Object.fromEntries(new FormData(ev.target));
     const data = { name: d.name.trim(), qty: Math.max(1, Math.round(Number(d.qty) || 1)), forWho: TRIP.members.filter(p => who.includes(p)),
-      note: d.note.trim(), budget: Math.max(0, Math.round(Number(d.budget) || 0)), groupId: d.groupId || "", owner: d.groupId ? gOwner(d.groupId) : (d.owner || ""), updatedBy: me, updatedAt: serverTimestamp() };
+      note: d.note.trim(), budget: Math.max(0, Math.round(Number(d.budget) || 0)), groupId: d.groupId || "", owner: d.groupId ? gOwner(d.groupId) : (d.owner || ""), photo, updatedBy: me, updatedAt: serverTimestamp() };
     if (it) data.boughtPrice = Math.max(0, Math.round(Number(d.boughtPrice) || 0));
     if (!data.name) return;
     try {
