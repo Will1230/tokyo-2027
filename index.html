@@ -739,11 +739,16 @@ function shopItemHTML(i){
     </div></div>`;
 }
 
+/* owner = top-level column; groups inherit the owner of their root group */
+const gOwner = id => { let g = gById(id), n = 0; while (g && g.parentId && n++ < 20) g = gById(g.parentId); return (g && g.owner) || ""; };
+const itemOwner = i => gById(i.groupId) ? gOwner(i.groupId) : (i.owner || "");
+const ownerOpts = sel => [...TRIP.people, ""].map(o => `<option value="${o}" ${o === (sel || "") ? "selected" : ""}>${o || "其他"}</option>`).join("");
 /* section: "u" = 未買, "b" = 已買 */
-function shopTree(pid, sec, depth){
+function shopTree(pid, sec, depth, owner){
   let html = "";
   const want = i => sec === "b" ? i.bought : !i.bought;
   for (const g of kids(pid)) {
+    if (!pid && gOwner(g.id) !== owner) continue;
     const ids = subtree(g.id), all = shopItems.filter(i => shopOk(i) && ids.includes(i.groupId));
     const mine = all.filter(want);
     if (sec === "b" && !mine.length) continue;
@@ -752,16 +757,28 @@ function shopTree(pid, sec, depth){
     html += `<div class="sgrp" style="--d:${depth}"><div class="sgh" data-gk="${key}"><span class="arr">${col ? "▸" : "▾"}</span><b>${esc(g.name)}</b>
       <span class="muted">${un}/${all.length} 未買</span>${bud > 0 ? `<span class="muted bud">${withTWD(bud)}</span>` : ""}
       <button class="gedit" data-ge="${g.id}" aria-label="群組選項">⋯</button></div>
-      ${col ? "" : `<div class="sgb">${shopTree(g.id, sec, depth + 1)}${mine.filter(i => i.groupId === g.id).map(shopItemHTML).join("")}</div>`}</div>`;
+      ${col ? "" : `<div class="sgb">${shopTree(g.id, sec, depth + 1, owner)}${mine.filter(i => i.groupId === g.id).map(shopItemHTML).join("")}</div>`}</div>`;
   }
   return html;
 }
 
 function renderShop(){
   const live = shopItems.filter(shopOk), un = live.filter(i => !i.bought);
-  const loose = sec => itemsIn(null).filter(i => sec === "b" ? i.bought : !i.bought).map(shopItemHTML).join("");
+  const ownerBlock = (o, sec) => {
+    const want = i => sec === "b" ? i.bought : !i.bought;
+    const all = live.filter(i => itemOwner(i) === o), mine = all.filter(want);
+    if (sec === "b" && !mine.length) return "";
+    if (!o && !all.length && !shopGroups.some(g => shopOk(g) && !g.parentId && !g.owner)) return "";
+    const unc = all.filter(i => !i.bought).length, bud = mine.reduce((s, i) => s + (i.budget || 0), 0);
+    const key = sec + ":o:" + o, col = !!shopCollapsed[key];
+    const loose = itemsIn(null).filter(i => (i.owner || "") === o && want(i)).map(shopItemHTML).join("");
+    const tree = shopTree(null, sec, 1, o);
+    return `<div class="sgrp" style="--d:0"><div class="sgh" data-gk="${key}"><span class="arr">${col ? "▸" : "▾"}</span><b>👤 ${esc(o || "其他")}</b>
+      <span class="muted">${unc}/${all.length} 未買</span>${bud > 0 ? `<span class="muted bud">${withTWD(bud)}</span>` : ""}</div>
+      ${col ? "" : `<div class="sgb">${sec === "u" ? `<div class="btns"><button type="button" class="btn" data-addg="${esc(o)}">＋ 群組</button><button type="button" class="btn" data-addi="${esc(o)}">＋ 商品</button></div>` : ""}${tree}${loose}</div>`}</div>`;
+  };
   const sect = (sec, title, tape) => {
-    const body = shopTree(null, sec, 0) + loose(sec);
+    const body = [...TRIP.people, ""].map(o => ownerBlock(o, sec)).join("");
     return `<section class="card"><div class="tape ${tape}"></div><h3>${title}</h3>${body || `<div class="empty">${sec === "b" ? "還沒有買任何東西" : "清單是空的，按下方 ＋ 新增商品"}</div>`}</section>`;
   };
   document.getElementById("view").innerHTML = `
@@ -772,6 +789,8 @@ function renderShop(){
   v.querySelectorAll("[data-gk]").forEach(el => el.onclick = () => {
     shopCollapsed[el.dataset.gk] = !shopCollapsed[el.dataset.gk];
     localStorage.setItem("shopCollapsed", JSON.stringify(shopCollapsed)); renderShop(); });
+  v.querySelectorAll("[data-addg]").forEach(b => b.onclick = () => openGroup(null, { owner: b.dataset.addg }));
+  v.querySelectorAll("[data-addi]").forEach(b => b.onclick = () => openShopItem(null, { owner: b.dataset.addi }));
   v.querySelectorAll("[data-ge]").forEach(b => b.onclick = e => { e.stopPropagation(); openGroup(gById(b.dataset.ge)); });
   v.querySelectorAll("[data-chk]").forEach(b => { b.onclick = e => e.stopPropagation(); b.onchange = () => toggleBought(b.dataset.chk, b.checked); });
   v.querySelectorAll(".shopit").forEach(el => el.onclick = e => { if (!e.target.closest("a,label")) openShopItem(shopItems.find(i => i.id === el.dataset.id)); });
@@ -800,7 +819,7 @@ async function rakutenLookup(name){
 
 function openShopItem(it, preset = {}){
   if (!me) return askWho();
-  const v = it || { qty: 1, forWho: [], groupId: preset.groupId || "" };
+  const v = it ? { ...it, owner: itemOwner(it) } : { qty: 1, forWho: [], groupId: preset.groupId || "", owner: preset.groupId ? gOwner(preset.groupId) : (preset.owner ?? (TRIP.people.includes(me) ? me : "")) };
   let who = [...(v.forWho || [])];
   open(`<h2>${it ? "✏️ 修改商品" : "＋ 新增商品"}</h2>
     <form id="sf">
@@ -810,7 +829,8 @@ function openShopItem(it, preset = {}){
         <label class="f">預算（日圓）<input name="budget" type="number" inputmode="numeric" min="0" step="1" value="${v.budget > 0 ? esc(v.budget) : ""}"></label>
       </div>
       <div class="f">幫誰買<div class="ppl" id="whoP"></div></div>
-      <label class="f">放在哪個群組<select name="groupId">${groupOptions(null, v.groupId)}</select></label>
+      <label class="f">負責人（放在誰的欄位）<select name="owner">${ownerOpts(v.owner)}</select></label>
+      <label class="f">放在哪個群組（選了群組就跟著群組的負責人）<select name="groupId">${groupOptions(null, v.groupId)}</select></label>
       <label class="f">備註<input name="note" maxlength="200" value="${esc(v.note)}"></label>
       ${it ? `<label class="f">實際購買價格（日圓，買了再填）<input name="boughtPrice" type="number" inputmode="numeric" min="0" step="1" value="${v.boughtPrice > 0 ? esc(v.boughtPrice) : ""}"></label>` : ""}
       <div class="btns">
@@ -825,6 +845,9 @@ function openShopItem(it, preset = {}){
     box.querySelectorAll("[data-p]").forEach(b => b.onclick = () => { const p = b.dataset.p; who = who.includes(p) ? who.filter(q => q !== p) : [...who, p]; draw(); });
   };
   draw();
+  const sfm = document.getElementById("sf");
+  sfm.groupId.onchange = () => { if (sfm.groupId.value) sfm.owner.value = gOwner(sfm.groupId.value); sfm.owner.disabled = !!sfm.groupId.value; };
+  sfm.groupId.onchange();
   document.getElementById("cancelS").onclick = close;
   if (it) document.getElementById("delS").onclick = async () => {
     if (!confirm(`把「${it.name}」移到垃圾桶？（可以還原）`)) return;
@@ -835,7 +858,7 @@ function openShopItem(it, preset = {}){
     ev.preventDefault();
     const d = Object.fromEntries(new FormData(ev.target));
     const data = { name: d.name.trim(), qty: Math.max(1, Math.round(Number(d.qty) || 1)), forWho: TRIP.members.filter(p => who.includes(p)),
-      note: d.note.trim(), budget: Math.max(0, Math.round(Number(d.budget) || 0)), groupId: d.groupId || "", updatedBy: me, updatedAt: serverTimestamp() };
+      note: d.note.trim(), budget: Math.max(0, Math.round(Number(d.budget) || 0)), groupId: d.groupId || "", owner: d.groupId ? gOwner(d.groupId) : (d.owner || ""), updatedBy: me, updatedAt: serverTimestamp() };
     if (it) data.boughtPrice = Math.max(0, Math.round(Number(d.boughtPrice) || 0));
     if (!data.name) return;
     try {
@@ -851,13 +874,14 @@ function openShopItem(it, preset = {}){
   };
 }
 
-function openGroup(g){
+function openGroup(g, preset = {}){
   if (!me) return askWho();
-  const v = g || { name: "", parentId: null };
+  const v = g || { name: "", parentId: null, owner: preset.owner ?? (TRIP.people.includes(me) ? me : "") };
   open(`<h2>${g ? "✏️ 群組選項" : "＋ 新增群組"}</h2>
     <form id="gf">
       <label class="f">群組名稱 *<input name="name" required maxlength="120" value="${esc(v.name)}" placeholder="例：藥妝"></label>
-      <label class="f">放在哪個群組底下<select name="parentId">${groupOptions(g?.id, v.parentId)}</select></label>
+      <label class="f" id="gOwnL">負責人（放在誰的欄位）<select name="owner">${ownerOpts(v.owner)}</select></label>
+      <label class="f">放在哪個群組底下（選了就跟著上層的負責人）<select name="parentId">${groupOptions(g?.id, v.parentId)}</select></label>
       ${g ? `<div class="btns"><button type="button" class="btn" id="gAddG">＋ 子群組</button><button type="button" class="btn" id="gAddI">＋ 商品</button></div>` : ""}
       <div class="btns">
         ${g ? `<button type="button" class="btn del" id="delG">刪除</button>` : ""}
@@ -865,9 +889,12 @@ function openGroup(g){
         <button class="btn pri">儲存</button>
       </div>
     </form>`);
+  const gfm = document.getElementById("gf");
+  gfm.parentId.onchange = () => { const p = gfm.parentId.value; if (p) gfm.owner.value = gOwner(p); gfm.owner.disabled = !!p; };
+  gfm.parentId.onchange();
   document.getElementById("cancelG").onclick = close;
   if (g) {
-    document.getElementById("gAddG").onclick = () => { openGroup(null); document.querySelector("#gf [name=parentId]").value = g.id; };
+    document.getElementById("gAddG").onclick = () => { openGroup(null); const p = document.querySelector("#gf [name=parentId]"); p.value = g.id; p.onchange(); };
     document.getElementById("gAddI").onclick = () => openShopItem(null, { groupId: g.id });
     document.getElementById("delG").onclick = async () => {
       const ids = subtree(g.id), gs = ids.length - 1, its = shopItems.filter(i => shopOk(i) && ids.includes(i.groupId)).length;
@@ -882,7 +909,7 @@ function openGroup(g){
     ev.preventDefault();
     const d = Object.fromEntries(new FormData(ev.target)), name = d.name.trim();
     if (!name) return;
-    const data = { name, parentId: d.parentId || null, updatedBy: me, updatedAt: serverTimestamp() };
+    const data = { name, parentId: d.parentId || null, owner: d.parentId ? "" : (d.owner || ""), updatedBy: me, updatedAt: serverTimestamp() };
     try {
       if (g) await updateDoc(doc(shopGroupCol, g.id), data);
       else await addDoc(shopGroupCol, { ...data, deleted: false, order: Date.now() % 1e9, createdBy: me, createdAt: serverTimestamp() });
