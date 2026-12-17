@@ -1,0 +1,442 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#f7f2e7">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="東京6日">
+<title>東京 6 日・旅伴手帳</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@400;500;700&family=Klee+One:wght@600&display=swap" rel="stylesheet">
+<style>
+:root{
+  --paper:#f7f2e7; --grid:#e6dfcf; --card:#fffdf8; --ink:#3b332e; --sub:#8a7f74;
+  --red:#c8705c; --blue:#8db3c8; --green:#9dbf8b; --yellow:#efd48b; --pink:#e9b4a8;
+  --line:#3b332e; --shadow:3px 4px 0 rgba(59,51,46,.12);
+  --grpA:#c8705c; --grpB:#5f8fa8; --grpALL:#7a9a5c;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{
+  font-family:"Zen Maru Gothic",system-ui,sans-serif; color:var(--ink); line-height:1.55;
+  background-color:var(--paper);
+  background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);
+  background-size:22px 22px;
+  padding-bottom:calc(90px + env(safe-area-inset-bottom));
+}
+button{font:inherit;color:inherit;cursor:pointer}
+a{color:inherit}
+.wrap{max-width:880px;margin:0 auto;padding:0 16px}
+
+/* top bar */
+.topbar{position:sticky;top:0;z-index:20;background:rgba(255,253,248,.92);backdrop-filter:blur(6px);border-bottom:1.5px solid var(--grid)}
+.topbar .wrap{display:flex;align-items:center;gap:10px;height:50px;font-size:14px}
+.topbar b{font-family:"Klee One",serif;font-size:16px}
+.clock{margin-left:auto;color:var(--sub);white-space:nowrap}
+.me{border:1.5px solid var(--line);background:var(--card);border-radius:99px;padding:2px 10px;font-size:13px}
+.sync{width:8px;height:8px;border-radius:50%;background:#bbb;flex:none}
+.sync.on{background:var(--green)}
+
+/* hero */
+.hero{padding:26px 0 6px;text-align:center}
+.polaroid{display:inline-block;background:#fff;padding:12px 12px 40px;box-shadow:0 6px 18px rgba(0,0,0,.12);transform:rotate(-2deg);position:relative;max-width:420px;width:88%}
+.polaroid svg{display:block;width:100%;height:auto;background:#fbf6ea}
+.polaroid .cap{position:absolute;bottom:10px;left:0;right:0;font-family:"Klee One",serif;font-size:15px;color:var(--sub)}
+.tape{position:absolute;width:96px;height:26px;background:rgba(141,179,200,.55);top:-12px;left:50%;transform:translateX(-50%) rotate(3deg)}
+.tape.y{background:rgba(239,212,139,.7)} .tape.p{background:rgba(233,180,168,.65)} .tape.g{background:rgba(157,191,139,.6)}
+.eyebrow{letter-spacing:.2em;font-size:12px;color:var(--sub);margin-top:22px}
+h1{font-family:"Klee One",serif;font-size:30px;margin:4px 0}
+.dates{color:var(--sub);font-size:14px}
+.stats{display:flex;justify-content:center;gap:34px;margin:14px 0 4px}
+.stats div{text-align:center;font-size:12px;color:var(--sub)}
+.stats b{display:block;font-size:24px;color:var(--red);font-weight:500}
+
+/* countdown */
+.count{position:relative;margin:22px auto 8px;background:var(--card);border:1.5px solid var(--line);border-radius:14px;box-shadow:var(--shadow);padding:16px 18px;max-width:520px}
+.count .lbl{font-size:13px;color:var(--sub)}
+.count .big{font-size:40px;font-weight:700;color:var(--red);line-height:1.1;font-variant-numeric:tabular-nums}
+.count .what{font-size:15px}
+
+/* day tabs */
+.days{display:flex;gap:8px;overflow-x:auto;padding:18px 2px 10px;scrollbar-width:none}
+.days::-webkit-scrollbar{display:none}
+.day{flex:none;border:none;padding:8px 14px 7px;font-size:14px;background:rgba(239,212,139,.55);clip-path:polygon(3% 0,97% 4%,100% 50%,97% 100%,2% 96%,0 50%);transform:rotate(-1deg);transition:transform .15s}
+.day:nth-child(2n){background:rgba(141,179,200,.5);transform:rotate(1deg)}
+.day:nth-child(3n){background:rgba(233,180,168,.6)}
+.day small{display:block;font-size:11px;color:var(--sub)}
+.day.on{background:var(--ink);color:#fff;transform:rotate(0) scale(1.06)}
+.day.on small{color:#e7dccb}
+.day.today::after{content:"今天";font-size:10px;margin-left:4px;color:var(--red)}
+.day.on.today::after{color:var(--yellow)}
+
+.filters{display:flex;gap:8px;flex-wrap:wrap;margin:4px 0 14px}
+.chip{border:1.5px solid var(--line);background:var(--card);border-radius:99px;padding:3px 12px;font-size:13px}
+.chip.on{background:var(--ink);color:#fff}
+
+.dayhead{font-family:"Klee One",serif;font-size:22px;margin:6px 0 12px;display:flex;align-items:baseline;gap:10px}
+.dayhead small{font-family:"Zen Maru Gothic";font-size:13px;color:var(--sub)}
+
+/* lanes */
+.lanes{display:grid;gap:18px}
+@media(min-width:760px){.lanes.two{grid-template-columns:1fr 1fr}.lane.all{grid-column:1/-1}}
+.lane{background:var(--card);border:1.5px solid var(--line);border-radius:14px;box-shadow:var(--shadow);padding:20px 14px 12px;position:relative}
+.lane h3{margin:0 0 10px;font-size:16px;display:flex;align-items:center;gap:6px}
+.lane h3 .dot{width:10px;height:10px;border-radius:50%}
+.lane.A .tape{background:rgba(200,112,92,.45)} .lane.B .tape{background:rgba(95,143,168,.45)} .lane.all .tape{background:rgba(157,191,139,.6)}
+.empty{color:var(--sub);font-size:13px;padding:6px 2px}
+.add{width:100%;margin-top:8px;border:1.5px dashed var(--sub);background:transparent;border-radius:10px;padding:7px;color:var(--sub);font-size:14px}
+.add:hover{border-color:var(--ink);color:var(--ink)}
+
+/* items */
+.item{display:grid;grid-template-columns:62px 1fr;gap:10px;padding:10px 4px;border-bottom:1px dashed var(--grid);cursor:pointer;border-radius:8px}
+.item:last-of-type{border-bottom:none}
+.item:hover{background:#faf5ea}
+.time{font-variant-numeric:tabular-nums;font-size:14px;font-weight:700;line-height:1.25}
+.time small{display:block;font-weight:400;color:var(--sub);font-size:12px}
+.time .any{font-weight:400;color:var(--sub);font-size:12px}
+.ttl{font-weight:700;font-size:15px}
+.meta{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px;align-items:center}
+.tag{font-size:11.5px;padding:1px 8px;border-radius:99px;background:#efe8da}
+.tag.flight{background:#dbe8f0}.tag.train{background:#e4ecd9}.tag.food{background:#f6dfd8}.tag.shop{background:#f4e7c2}.tag.spot{background:#e9e1f0}.tag.tour{background:#f2d4c9}
+.warn{font-size:11.5px;padding:1px 8px;border-radius:4px;background:var(--yellow);font-weight:700}
+.map{font-size:12px;text-decoration:none;border:1px solid var(--grid);border-radius:99px;padding:1px 8px;background:#fff}
+.note{font-size:13px;color:#6b6058;margin-top:3px;white-space:pre-wrap}
+.by{font-size:11px;color:#b3a89c;margin-top:3px}
+.item.now{background:#fff4d6;box-shadow:inset 3px 0 0 var(--red)}
+.item.now .ttl::before{content:"進行中 ";color:var(--red);font-size:12px}
+.item.past{opacity:.55}
+.item.hl{background:repeating-linear-gradient(-45deg,#fff8ef,#fff8ef 8px,#fdf0e4 8px,#fdf0e4 16px)}
+
+/* flight ticket */
+.ticket{display:flex;border:1.5px solid var(--line);border-radius:10px;overflow:hidden;background:#fff;margin-top:2px}
+.ticket .main{flex:1;padding:6px 10px}
+.ticket .stub{width:70px;border-left:2px dashed var(--line);display:flex;flex-direction:column;align-items:center;justify-content:center;background:#f3efe4;font-size:12px;padding:4px}
+.ticket .stub b{font-size:15px;letter-spacing:.04em}
+.ticket .route{font-size:15px;font-weight:700}
+.ticket .air{font-size:12px;color:var(--sub)}
+
+/* bottom bar */
+.bottom{position:fixed;left:0;right:0;bottom:0;z-index:20;background:rgba(255,253,248,.95);border-top:1.5px solid var(--grid);padding:8px 16px calc(8px + env(safe-area-inset-bottom));display:flex;justify-content:center;gap:10px}
+.bottom button{border:1.5px solid var(--line);background:var(--card);border-radius:99px;padding:6px 14px;font-size:14px}
+
+/* modal */
+.mask{position:fixed;inset:0;background:rgba(40,34,30,.45);z-index:50;display:none;align-items:flex-end;justify-content:center}
+.mask.show{display:flex}
+@media(min-width:600px){.mask{align-items:center}}
+.sheet{background:var(--card);width:100%;max-width:480px;max-height:92vh;overflow:auto;border-radius:18px 18px 0 0;padding:20px 18px calc(18px + env(safe-area-inset-bottom));border:1.5px solid var(--line);position:relative}
+@media(min-width:600px){.sheet{border-radius:18px}}
+.sheet h2{font-family:"Klee One",serif;margin:0 0 12px;font-size:20px}
+.f{display:block;margin-bottom:10px;font-size:13px;color:var(--sub)}
+.f input,.f select,.f textarea{display:block;width:100%;margin-top:3px;font:inherit;font-size:16px;color:var(--ink);background:#fff;border:1.5px solid #d9cfbf;border-radius:8px;padding:7px 9px}
+.f textarea{min-height:64px;resize:vertical}
+.row{display:flex;gap:10px}.row .f{flex:1}
+.btns{display:flex;gap:8px;margin-top:14px}
+.btn{border:1.5px solid var(--line);border-radius:10px;padding:8px 14px;background:#fff;font-size:15px}
+.btn.pri{background:var(--ink);color:#fff;flex:1}
+.btn.del{color:var(--red);border-color:var(--red)}
+.who{display:grid;gap:10px;margin-top:6px}
+.who button{border:1.5px solid var(--line);background:#fff;border-radius:12px;padding:12px;font-size:17px}
+.trash-it{display:flex;gap:8px;align-items:center;padding:8px 0;border-bottom:1px dashed var(--grid);font-size:14px}
+.trash-it span{flex:1}
+.trash-it button{border:1px solid var(--line);background:#fff;border-radius:8px;padding:3px 8px;font-size:12px}
+.toast{position:fixed;left:50%;bottom:80px;transform:translateX(-50%);background:var(--ink);color:#fff;padding:8px 16px;border-radius:99px;font-size:14px;z-index:60;opacity:0;transition:opacity .2s;pointer-events:none}
+.toast.show{opacity:1}
+.locked{max-width:420px;margin:80px auto;text-align:center;background:var(--card);border:1.5px solid var(--line);border-radius:14px;padding:30px;box-shadow:var(--shadow)}
+@media (prefers-reduced-motion:no-preference){.train{animation:chug 6s ease-in-out infinite alternate}@keyframes chug{to{transform:translateX(-60px)}}}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div class="mask" id="mask"><div class="sheet" id="sheet"></div></div>
+<div class="toast" id="toast"></div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-app.js";
+import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, doc,
+  onSnapshot, addDoc, updateDoc, deleteDoc, serverTimestamp, getDocs, writeBatch } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyAgcRHNswR074b3F4Z2gVFLw1-hoWm0RaY",
+  authDomain: "tokyo-2b38b.firebaseapp.com",
+  projectId: "tokyo-2b38b",
+  storageBucket: "tokyo-2b38b.firebasestorage.app",
+  messagingSenderId: "637808769246",
+  appId: "1:637808769246:web:ec4f9a9d3fbae0881fea4f"
+};
+
+/* ---------- trip settings ---------- */
+const TRIP = {
+  title: "東京冬日小旅行", eyebrow: "TOKYO ・ WINTER 2027",
+  days: ["2027-01-08","2027-01-09","2027-01-10","2027-01-11","2027-01-12","2027-01-13"],
+  start: "2027-01-08T12:50:00+08:00",
+  people: ["兔子","雅棋","阿勳"],
+  groups: { A:"兔子&雅棋", B:"阿勳", ALL:"全員" },
+};
+const TYPES = { flight:"✈️ 航班", train:"🚃 交通", food:"🍱 吃", shop:"🛍️ 購物", spot:"📍 景點", tour:"🎫 跟團", stay:"🏨 住宿", other:"📝 其他" };
+const WD = "日一二三四五六";
+
+/* ---------- trip id from link ---------- */
+const hp = new URLSearchParams(location.hash.slice(1));
+let tripId = hp.get("t") || localStorage.getItem("tripId");
+const app = document.getElementById("app");
+if (!tripId) {
+  app.innerHTML = `<div class="locked"><h2>🔒 需要旅伴連結</h2><p>請用旅伴分享給你的完整連結打開這個頁面。</p></div>`;
+  throw new Error("no trip id");
+}
+localStorage.setItem("tripId", tripId);
+if (!hp.get("t")) history.replaceState(null, "", "#t=" + tripId);
+
+const fb = initializeApp(firebaseConfig);
+const db = initializeFirestore(fb, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) });
+const col = collection(db, "trips", tripId, "items");
+
+/* ---------- state ---------- */
+let items = [], synced = false;
+let me = localStorage.getItem("me");
+let filter = localStorage.getItem("filter") || "all";
+let curDay = null;
+
+/* ---------- time helpers (Japan time) ---------- */
+const jpNow = () => { const d = new Date(Date.now() + 9*3600e3); return { date: d.toISOString().slice(0,10), hm: d.toISOString().slice(11,16) }; };
+const twHM = () => new Date(Date.now() + 8*3600e3).toISOString().slice(11,16);
+const dLabel = s => { const d = new Date(s+"T00:00:00Z"); return `${d.getUTCMonth()+1}/${d.getUTCDate()}（${WD[d.getUTCDay()]}）`; };
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+const ago = ts => { if (!ts?.toMillis) return ""; const m = Math.round((Date.now()-ts.toMillis())/60000);
+  return m < 1 ? "剛剛" : m < 60 ? `${m} 分鐘前` : m < 1440 ? `${Math.round(m/60)} 小時前` : `${Math.round(m/1440)} 天前`; };
+const sortItems = arr => arr.sort((a,b) => ((a.time||"")+"").localeCompare((b.time||"")+"") || (a.order||0)-(b.order||0));
+
+function toast(t){ const el = document.getElementById("toast"); el.textContent = t; el.classList.add("show"); clearTimeout(toast.h); toast.h = setTimeout(()=>el.classList.remove("show"), 1800); }
+
+/* ---------- render ---------- */
+const HERO_SVG = `<svg viewBox="0 0 400 230" aria-hidden="true">
+  <circle cx="330" cy="55" r="26" fill="#efd48b" stroke="#3b332e" stroke-width="3"/>
+  <path d="M60 50q10-16 26-8q8-14 24-4" fill="none" stroke="#3b332e" stroke-width="3" stroke-linecap="round"/>
+  <path d="M0 175L130 60l40 25 30-22 120 112z" fill="#8db3c8" stroke="#3b332e" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M110 78l20-18 40 25 30-22 20 18-22 10-14-10-18 14-28-16z" fill="#fff" stroke="#3b332e" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M0 170q100-30 200-5t200-15v80H0z" fill="#9dbf8b" stroke="#3b332e" stroke-width="3"/>
+  <g fill="#e9b4a8" stroke="#3b332e" stroke-width="3"><path d="M28 230q20-40 46-48v48z"/><path d="M96 230q20-40 46-48v48z"/></g>
+  <line x1="210" y1="205" x2="400" y2="205" stroke="#3b332e" stroke-width="3"/>
+  <g class="train"><rect x="250" y="172" width="58" height="28" rx="6" fill="#c8705c" stroke="#3b332e" stroke-width="3"/>
+  <rect x="312" y="174" width="44" height="26" rx="6" fill="#efd48b" stroke="#3b332e" stroke-width="3"/>
+  <rect x="258" y="179" width="14" height="9" fill="#fff"/><rect x="278" y="179" width="14" height="9" fill="#fff"/><rect x="320" y="180" width="12" height="8" fill="#fff"/>
+  <circle cx="265" cy="204" r="5" fill="#3b332e"/><circle cx="295" cy="204" r="5" fill="#3b332e"/><circle cx="335" cy="204" r="5" fill="#3b332e"/></g>
+</svg>`;
+
+function shell(){
+  app.innerHTML = `
+  <div class="topbar"><div class="wrap">
+    <span class="sync" id="sync" title="同步狀態"></span><b>東京 6 日</b>
+    <span class="clock" id="clock"></span>
+    <button class="me" id="meBtn"></button>
+  </div></div>
+  <div class="wrap">
+    <section class="hero">
+      <div class="polaroid"><div class="tape y"></div>${HERO_SVG}<div class="cap">2027・冬・東京</div></div>
+      <div class="eyebrow">${TRIP.eyebrow}</div>
+      <h1>${TRIP.title}</h1>
+      <div class="dates">2027 / 01 / 08（五）– 01 / 13（三）・6 天 5 夜</div>
+      <div class="stats"><div><b>6</b>天</div><div><b>3</b>位旅伴</div><div><b>4</b>段航班</div></div>
+      <div class="count"><div class="tape p"></div><div id="count"></div></div>
+    </section>
+    <nav class="days" id="days"></nav>
+    <div class="filters" id="filters"></div>
+    <div id="dayview"></div>
+  </div>
+  <div class="bottom">
+    <button id="addBtn">＋ 新增行程</button>
+    <button id="trashBtn">🗑️ 垃圾桶</button>
+    <button id="shareBtn">🔗 分享連結</button>
+  </div>`;
+  document.getElementById("meBtn").onclick = askWho;
+  document.getElementById("addBtn").onclick = () => openEdit(null, { day: curDay, group: filter === "B" ? "B" : "A" });
+  document.getElementById("trashBtn").onclick = openTrash;
+  document.getElementById("shareBtn").onclick = share;
+}
+
+function renderTop(){
+  const n = jpNow();
+  document.getElementById("clock").textContent = `🕐 日本 ${n.hm}（台灣 ${twHM()}）`;
+  document.getElementById("meBtn").textContent = me ? `我是 ${me}` : "我是誰？";
+  document.getElementById("sync").className = "sync" + (synced ? " on" : "");
+  // countdown
+  const el = document.getElementById("count"), start = new Date(TRIP.start).getTime(), now = Date.now();
+  const inTrip = TRIP.days.includes(n.date);
+  if (now < start && !inTrip) {
+    const d = Math.ceil((start - now)/86400e3);
+    el.innerHTML = `<div class="lbl">✈️ 距離出發還有</div><div class="big">${d} 天</div><div class="what">1/8（五）12:50 桃機 T1 起飛</div>`;
+  } else if (inTrip) {
+    const mine = items.filter(i => !i.deleted && i.day === n.date && i.time && i.time > n.hm && laneOk(i.group));
+    sortItems(mine);
+    const nx = mine[0];
+    el.innerHTML = nx
+      ? `<div class="lbl">⏰ 下一個行程（${esc(TRIP.groups[nx.group])}）</div><div class="big">${esc(nx.time)}</div><div class="what">${esc(nx.title)}</div>`
+      : `<div class="lbl">⏰ 今天</div><div class="big">🌙</div><div class="what">今天已經沒有排時間的行程了，好好休息～</div>`;
+  } else {
+    el.innerHTML = `<div class="lbl">🧳 旅程結束</div><div class="big">おつかれ！</div><div class="what">謝謝一起旅行的大家</div>`;
+  }
+}
+
+function laneOk(g){ return filter === "all" || g === "ALL" || g === filter; }
+
+function renderDays(){
+  const today = jpNow().date;
+  document.getElementById("days").innerHTML = TRIP.days.map((d,i) =>
+    `<button class="day ${d===curDay?"on":""} ${d===today?"today":""}" data-d="${d}"><small>Day ${i+1}</small>${dLabel(d)}</button>`).join("");
+  document.querySelectorAll(".day").forEach(b => b.onclick = () => { curDay = b.dataset.d; renderAll(); });
+  const f = [["all","全部"],["A",TRIP.groups.A],["B",TRIP.groups.B]];
+  document.getElementById("filters").innerHTML = f.map(([k,v]) => `<button class="chip ${filter===k?"on":""}" data-f="${k}">${v}</button>`).join("");
+  document.querySelectorAll(".chip").forEach(b => b.onclick = () => { filter = b.dataset.f; localStorage.setItem("filter", filter); renderAll(); });
+}
+
+function itemHTML(i){
+  const n = jpNow(); let cls = "item";
+  if (i.day === n.date && i.time) {
+    const end = i.end || i.time;
+    if (i.time <= n.hm && n.hm <= end) cls += " now"; else if (end < n.hm) cls += " past";
+  } else if (i.day < n.date && TRIP.days.includes(n.date)) cls += " past";
+  if (i.type === "tour") cls += " hl";
+  const t = i.time ? `${esc(i.time)}${i.end ? `<small>– ${esc(i.end)}</small>` : ""}` : `<span class="any">不限時</span>`;
+  const map = i.place ? `<a class="map" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(i.place)}" onclick="event.stopPropagation()">📍 地圖</a>` : "";
+  let body;
+  if (i.type === "flight") {
+    const code = (i.title.match(/[A-Z0-9]{2}\d{2,4}/) || [""])[0];
+    body = `<div class="ticket"><div class="main"><div class="route">${esc(i.place || i.title)}</div><div class="air">${esc(i.title)}</div></div><div class="stub"><span>FLIGHT</span><b>${esc(code)}</b></div></div>`;
+  } else body = `<div class="ttl">${esc(i.title)}</div>`;
+  return `<div class="${cls}" data-id="${i.id}"><div class="time">${t}</div><div>${body}
+    <div class="meta"><span class="tag ${esc(i.type)}">${TYPES[i.type] || TYPES.other}</span>${i.warn ? `<span class="warn">⚠️ ${esc(i.warn)}</span>` : ""}${i.type !== "flight" ? map : ""}</div>
+    ${i.note ? `<div class="note">${esc(i.note)}</div>` : ""}
+    ${i.updatedBy ? `<div class="by">✎ ${esc(i.updatedBy)}・${ago(i.updatedAt)}</div>` : ""}
+  </div></div>`;
+}
+
+function renderDay(){
+  const list = sortItems(items.filter(i => !i.deleted && i.day === curDay));
+  const idx = TRIP.days.indexOf(curDay);
+  const lanes = [];
+  const allItems = list.filter(i => i.group === "ALL");
+  if (allItems.length) lanes.push(["ALL", allItems]);
+  if (filter !== "B") lanes.push(["A", list.filter(i => i.group === "A")]);
+  if (filter !== "A") lanes.push(["B", list.filter(i => i.group === "B")]);
+  const color = { A:"var(--grpA)", B:"var(--grpB)", ALL:"var(--grpALL)" };
+  document.getElementById("dayview").innerHTML = `
+    <div class="dayhead">Day ${idx+1}<small>${dLabel(curDay)}</small></div>
+    <div class="lanes ${filter==="all" ? "two" : ""}">${lanes.map(([g, arr]) => `
+      <section class="lane ${g==="ALL"?"all":g}"><div class="tape"></div>
+        <h3><span class="dot" style="background:${color[g]}"></span>${TRIP.groups[g]}</h3>
+        ${arr.length ? arr.map(itemHTML).join("") : `<div class="empty">還沒有行程～</div>`}
+        <button class="add" data-g="${g}">＋ 新增到「${TRIP.groups[g]}」</button>
+      </section>`).join("")}
+    </div>`;
+  document.querySelectorAll(".item").forEach(el => el.onclick = () => openEdit(items.find(i => i.id === el.dataset.id)));
+  document.querySelectorAll(".add").forEach(b => b.onclick = () => openEdit(null, { day: curDay, group: b.dataset.g }));
+}
+
+function renderAll(){ renderTop(); renderDays(); renderDay(); }
+
+/* ---------- modals ---------- */
+const mask = document.getElementById("mask"), sheet = document.getElementById("sheet");
+const open = html => { sheet.innerHTML = html; mask.classList.add("show"); };
+const close = () => mask.classList.remove("show");
+mask.onclick = e => { if (e.target === mask && me) close(); };
+
+function askWho(){
+  open(`<h2>👋 你是哪位旅伴？</h2><p style="color:var(--sub);font-size:14px;margin:0">之後你新增或修改的行程會記上你的名字。</p>
+    <div class="who">${TRIP.people.map(p => `<button data-p="${p}">${p}</button>`).join("")}</div>`);
+  sheet.querySelectorAll("[data-p]").forEach(b => b.onclick = () => { me = b.dataset.p; localStorage.setItem("me", me); close(); renderAll(); });
+}
+
+function openEdit(it, preset = {}){
+  if (!me) return askWho();
+  const v = it || { day: preset.day || TRIP.days[0], group: preset.group || "A", type: "spot" };
+  const opt = (obj, sel) => Object.entries(obj).map(([k,l]) => `<option value="${k}" ${k===sel?"selected":""}>${l}</option>`).join("");
+  open(`<h2>${it ? "✏️ 修改行程" : "＋ 新增行程"}</h2>
+    <form id="ef">
+      <div class="row">
+        <label class="f">日期<select name="day">${TRIP.days.map(d => `<option value="${d}" ${d===v.day?"selected":""}>${dLabel(d)}</option>`).join("")}</select></label>
+        <label class="f">誰的行程<select name="group">${opt(TRIP.groups, v.group)}</select></label>
+      </div>
+      <div class="row">
+        <label class="f">開始時間<input type="time" name="time" value="${esc(v.time)}"></label>
+        <label class="f">結束時間<input type="time" name="end" value="${esc(v.end)}"></label>
+      </div>
+      <label class="f">類型<select name="type">${opt(TYPES, v.type)}</select></label>
+      <label class="f">標題 *<input name="title" required maxlength="120" value="${esc(v.title)}" placeholder="例：明治神宮"></label>
+      <label class="f">地點（地圖搜尋用；航班可寫「桃園 T1 → 成田 T2」）<input name="place" maxlength="200" value="${esc(v.place)}"></label>
+      <label class="f">備註<textarea name="note" maxlength="1000">${esc(v.note)}</textarea></label>
+      <label class="f">提醒標籤（例：遇雨取消、要預約）<input name="warn" maxlength="40" value="${esc(v.warn)}"></label>
+      <div class="btns">
+        ${it ? `<button type="button" class="btn del" id="delBtn">刪除</button>` : ""}
+        <button type="button" class="btn" id="cancelBtn">取消</button>
+        <button class="btn pri">儲存</button>
+      </div>
+    </form>`);
+  document.getElementById("cancelBtn").onclick = close;
+  if (it) document.getElementById("delBtn").onclick = async () => {
+    if (!confirm(`把「${it.title}」移到垃圾桶？（可以還原）`)) return;
+    await updateDoc(doc(col, it.id), { deleted: true, updatedBy: me, updatedAt: serverTimestamp() });
+    close(); toast("已移到垃圾桶");
+  };
+  document.getElementById("ef").onsubmit = async e => {
+    e.preventDefault();
+    const d = Object.fromEntries(new FormData(e.target));
+    for (const k in d) d[k] = d[k].trim();
+    if (!d.title) return;
+    const data = { ...d, updatedBy: me, updatedAt: serverTimestamp() };
+    try {
+      if (it) await updateDoc(doc(col, it.id), data);
+      else await addDoc(col, { ...data, deleted: false, order: Date.now() % 1e9, createdBy: me, createdAt: serverTimestamp() });
+      curDay = d.day; close(); toast(it ? "已更新" : "已新增"); renderAll();
+    } catch (err) { alert("儲存失敗：" + err.message); }
+  };
+}
+
+function openTrash(){
+  const del = items.filter(i => i.deleted);
+  open(`<h2>🗑️ 垃圾桶</h2>
+    ${del.length ? del.map(i => `<div class="trash-it"><span>${dLabel(i.day)} ${esc(i.title)}<br><small style="color:var(--sub)">${esc(i.updatedBy||"")} 刪除・${ago(i.updatedAt)}</small></span>
+      <button data-r="${i.id}">還原</button><button data-x="${i.id}">永久刪除</button></div>`).join("") : `<p class="empty">垃圾桶是空的</p>`}
+    <div class="btns"><button class="btn pri" id="closeT">關閉</button></div>`);
+  document.getElementById("closeT").onclick = close;
+  sheet.querySelectorAll("[data-r]").forEach(b => b.onclick = async () => {
+    await updateDoc(doc(col, b.dataset.r), { deleted: false, updatedBy: me || "", updatedAt: serverTimestamp() }); toast("已還原"); openTrash(); });
+  sheet.querySelectorAll("[data-x]").forEach(b => b.onclick = async () => {
+    if (!confirm("永久刪除後無法復原，確定嗎？")) return;
+    await deleteDoc(doc(col, b.dataset.x)); toast("已永久刪除"); openTrash(); });
+}
+
+async function share(){
+  const url = location.href.split("#")[0] + "#t=" + tripId;
+  try { if (navigator.share) await navigator.share({ title: "東京 6 日行程", url }); else { await navigator.clipboard.writeText(url); toast("連結已複製"); } }
+  catch { /* cancelled */ }
+}
+
+/* ---------- boot ---------- */
+const today = jpNow().date;
+curDay = TRIP.days.includes(today) ? today : TRIP.days[0];
+shell(); renderAll();
+if (!me) askWho();
+
+onSnapshot(col, snap => {
+  items = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+  synced = !snap.metadata.fromCache;
+  renderAll();
+}, err => { synced = false; renderTop(); toast("連線失敗：" + err.code); });
+
+setInterval(renderTop, 30e3);
+
+// one-time seed (local only): #t=...&seed
+if (hp.has("seed")) {
+  const snap = await getDocs(col);
+  if (snap.empty) {
+    const { SEED } = await import("./seed.js");
+    const b = writeBatch(db);
+    SEED.forEach((s, i) => b.set(doc(col), { place:"", note:"", warn:"", time:"", end:"", ...s, order: i, deleted: false, createdBy: "行程表", updatedBy: "", createdAt: serverTimestamp() }));
+    await b.commit(); toast(`已匯入 ${SEED.length} 筆行程`);
+  } else toast("已有資料，不重複匯入");
+}
+</script>
+</body>
+</html>
