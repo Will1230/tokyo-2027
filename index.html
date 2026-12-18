@@ -321,7 +321,7 @@ const setRef = doc(db, "trips", tripId, "settings", "main");
 /* ---------- state ---------- */
 let items = [], synced = false;
 let chk = [], chkOpen = localStorage.getItem("chkOpen") !== "0";
-let expenses = [], shopGroups = [], shopItems = [], rate = 0.21, rateBy = "";
+let expenses = [], shopGroups = [], shopItems = [], rate = 0.21, rateBy = "", rateSrc = "", rateDate = "";
 let tab = localStorage.getItem("tab") || "plan";
 if (tab === "room") tab = "plan";
 const CATS = { food:"🍱 餐飲", transport:"🚃 交通", stay:"🏨 住宿", shop:"🛍️ 購物", ticket:"🎫 門票", other:"📦 其他" };
@@ -714,7 +714,7 @@ function renderMoney(){
   <section class="card"><div class="tape y"></div>
     <h3>總花費<button class="r linkbtn" id="rateBtn">💱 1 円 = ${rate} 台幣 ✎</button></h3>
     <div class="big2">NT$ ${fmt(L.total)}</div>
-    <div class="muted">≈ ¥ ${fmt(L.total / rate)}・共 ${L.list.length} 筆${rateBy ? `・匯率由 ${esc(rateBy)} 設定` : ""}</div>
+    <div class="muted">≈ ¥ ${fmt(L.total / rate)}・共 ${L.list.length} 筆${rateSrc ? `・${esc(rateSrc)} ${esc(rateDate.slice(5).replace("-", "/"))}` : ""}${rateBy ? `・${esc(rateBy)} 更新` : ""}</div>
   </section>
   <section class="card"><div class="tape p"></div><h3>🤝 誰給誰多少</h3>
     ${L.tx.length ? L.tx.map(([f, t, m]) => `<div class="pay"><b>${esc(f)}</b><span class="arrow">→ 給 →</span><b>${esc(t)}</b><span class="amt">NT$ ${fmt(m)}<small class="muted">≈ ¥ ${fmt(m / rate)}</small></span></div>`).join("")
@@ -805,14 +805,30 @@ function openRate(){
   if (!me) return askWho();
   open(`<h2>💱 匯率</h2><form id="rf">
     <label class="f">1 日圓 = ? 台幣<input name="rate" type="number" step="0.0001" min="0.01" max="0.99" required value="${rate}"></label>
+    <button type="button" class="btn" id="botR" style="width:100%">🔄 抓台銀即期賣出（最新營業日）</button>
+    <p class="muted" id="botMsg">${rateSrc ? `目前：${esc(rateSrc)} ${esc(rateDate)}` : "目前：手動輸入"}</p>
     <p class="muted">改了之後，所有日圓帳目會用新匯率重新結算，三人看到的都一樣。</p>
     <div class="btns"><button type="button" class="btn" id="cancelR">取消</button><button class="btn pri">儲存</button></div></form>`);
   document.getElementById("cancelR").onclick = close;
+  let src = "", sdate = "";
+  const inp = document.querySelector('#rf [name="rate"]'), msg = document.getElementById("botMsg");
+  inp.oninput = () => { src = ""; sdate = ""; msg.textContent = "手動輸入"; };
+  document.getElementById("botR").onclick = async () => {
+    msg.textContent = "抓取中…";
+    try {
+      const start = new Date(Date.now() - 14 * 86400e3).toISOString().slice(0, 10);
+      const j = await (await fetch(`https://api.finmindtrade.com/api/v4/data?dataset=TaiwanExchangeRate&data_id=JPY&start_date=${start}`)).json();
+      const last = (j.data || []).filter(d => d.spot_sell > 0).pop();
+      if (!last) throw new Error(j.msg || "沒有資料");
+      inp.value = last.spot_sell; src = "台銀即期賣出"; sdate = last.date;
+      msg.textContent = `台銀即期賣出 ${last.date}：1 円 = ${last.spot_sell} 台幣（按儲存才會套用）`;
+    } catch (err) { msg.textContent = "抓不到匯率，請手動輸入（" + err.message + "）"; }
+  };
   document.getElementById("rf").onsubmit = async ev => {
     ev.preventDefault();
     const r = Number(new FormData(ev.target).get("rate"));
     if (!(r > 0 && r < 1)) return alert("匯率要介於 0 和 1 之間");
-    try { await setDoc(setRef, { rate: r, updatedBy: me, updatedAt: serverTimestamp() }); close(); toast("匯率已更新"); }
+    try { await setDoc(setRef, { rate: r, rateSrc: src, rateDate: sdate, updatedBy: me, updatedAt: serverTimestamp() }); close(); toast("匯率已更新"); }
     catch (err) { alert("儲存失敗：" + err.message); }
   };
 }
@@ -1212,7 +1228,7 @@ onSnapshot(chkCol, s => { chk = s.docs.map(d => ({ id: d.id, ...d.data() }));
   if (!s.metadata.fromCache && !s.size) CHK_DEFAULT.forEach((t, i) => setDoc(doc(chkCol, "d" + (i + 1)), { title: t, order: i + 1, deleted: false, doneBy: [], createdBy: "系統", createdAt: serverTimestamp(), updatedBy: "系統", updatedAt: serverTimestamp() }).catch(() => {}));
   if (tab === "chk") renderChk(); }, onErr);
 onSnapshot(shopItemCol, s => { shopItems = s.docs.map(d => ({ id: d.id, ...d.data() })); if (tab === "shop") renderShop(); }, onErr);
-onSnapshot(setRef, s => { const v = s.data() || {}; rate = v.rate > 0 ? v.rate : 0.21; rateBy = v.updatedBy || ""; if (tab === "money") renderMoney(); }, onErr);
+onSnapshot(setRef, s => { const v = s.data() || {}; rate = v.rate > 0 ? v.rate : 0.21; rateBy = v.updatedBy || ""; rateSrc = v.rateSrc || ""; rateDate = v.rateDate || ""; if (tab === "money") renderMoney(); }, onErr);
 
 setInterval(renderTop, 30e3);
 
