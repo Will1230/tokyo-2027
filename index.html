@@ -225,6 +225,7 @@ h1{font-family:"Klee One",serif;font-size:30px;margin:4px 0}
 .rr .pr{width:84px}.rr input{font:inherit;padding:5px 6px;border:1.5px solid var(--line);border-radius:8px;background:#fffdf6;min-width:0}
 .rr .pr{width:84px}
 .rsum{font-weight:700;margin:8px 0;text-align:right}
+.rchelp{font-size:12.5px;line-height:1.6;color:var(--sub);margin:-2px 2px 10px}.rchelp b{color:var(--ink,#333)}.rchelp b.neg{color:#c0392b}
 .rcard{display:flex;gap:8px;padding:8px;margin:6px 0 8px;border:1.5px dashed var(--line);border-radius:12px;background:#fffdf6;cursor:pointer}
 .rcard>img{width:56px;height:56px;object-fit:cover;border-radius:8px;flex:none}
 .rcard .sb{flex:1;min-width:0}
@@ -349,6 +350,15 @@ const RAKUTEN_APP_ID = "", RAKUTEN_ACCESS_KEY = "";
 /* Gemini (free tier, no billing): product-name lookup from photo + receipt OCR/translation */
 const GEMINI_URL = "https://tokyo-ai.zhunkai1230.workers.dev";
 const setRef = doc(db, "trips", tripId, "settings", "main");
+/* Gemini free tier (AI Studio, project TravelKey, Gemini 3.8 Flash): 20 requests/day, 5/min; day resets at Pacific midnight.
+   Google exposes no "remaining" figure, so the site keeps its own shared count in settings/ai. */
+const aiRef = doc(db, "trips", tripId, "settings", "ai");
+const AI_DAY_MAX = 20, AI_MIN_MAX = 5;
+let aiDay = "", aiUsed = 0;
+const ptDay = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles" }).format(new Date());
+const aiLeft = () => Math.max(0, AI_DAY_MAX - (aiDay === ptDay() ? aiUsed : 0));
+const aiBump = async full => { const d = ptDay(), cur = aiDay === d ? aiUsed : 0;
+  try { await setDoc(aiRef, { day: d, count: Math.min(full ? Math.max(cur, AI_DAY_MAX) : cur + 1, 999), updatedBy: me || "", updatedAt: serverTimestamp() }); } catch {} };
 
 /* ---------- state ---------- */
 let items = [], synced = false;
@@ -913,7 +923,11 @@ async function gemini(prompt, dataUrl, schema){
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ contents: [{ parts: [{ text: prompt }, { inline_data: { mime_type: "image/jpeg", data: dataUrl.split(",")[1] } }] }],
       generationConfig: { responseMimeType: "application/json", responseSchema: schema } }) });
-  if (!r.ok) throw new Error(r.status === 429 ? "辨識次數用完了，請稍後再試" : "辨識失敗（" + r.status + "）");
+  if (r.status === 429) { const t = await r.text().catch(() => "");
+    if (/PerMinute/i.test(t)) throw new Error(`每分鐘最多辨識 ${AI_MIN_MAX} 次，請等一分鐘再按「重新辨識」`);
+    aiBump(true); throw new Error("今天的 AI 辨識次數用完了（台灣 16:00 重置），可以先手動輸入品項"); }
+  aiBump(false);
+  if (!r.ok) throw new Error("辨識失敗（" + r.status + "）");
   const j = await r.json();
   return JSON.parse((j.candidates?.[0]?.content?.parts || []).map(p => p.text || "").join(""));
 }
@@ -942,7 +956,7 @@ function openReceipt(id){
         <input class="pr" data-k="${k}" data-f="price" type="number" inputmode="numeric" value="${r.price}"><button type="button" class="btn del" data-rm="${k}" aria-label="刪除此列">✕</button></div>`).join("") || `<div class="empty">還沒有辨識結果</div>`}</div>
         <div class="rsum">合計 ${yen(sum())}<small> ≈ NT$ ${fmt(sum() * rate)}</small></div>` : ""}
       <div class="btns"><label class="btn">${rec ? "換照片" : "📷 上傳／拍照"}<input type="file" id="rIn" accept="image/*" hidden></label>
-        ${rec ? `<button type="button" class="btn" id="rAI">🔄 重新辨識</button><button type="button" class="btn" id="rAdd">＋ 一列</button><button type="button" class="btn del" id="rDel">移除收據</button>` : ""}</div>
+        ${rec ? `<button type="button" class="btn" id="rAI">🔄 重新辨識（今日剩 ${aiLeft()} 次）</button><button type="button" class="btn" id="rAdd">＋ 一列</button><button type="button" class="btn del" id="rDel">移除收據</button>` : ""}</div>
       <div class="btns"><button type="button" class="btn" id="rClose">關閉</button>${rec ? `<button type="button" class="btn pri" id="rSave">儲存</button>` : ""}</div></div></div>`;
     ov.querySelector("#rClose").onclick = () => ov.remove();
     const g = s => ov.querySelector(s);
@@ -976,6 +990,10 @@ function openReceipt(id){
   document.body.appendChild(ov); draw();
   if (!id) ov.querySelector("#rIn").click();
 }
+const rcHelp = () => { const n = aiLeft();
+  return `<div class="rchelp">📸 整張收據入鏡、光線充足，AI 會列出每個品項並翻成中文；一張最多 60 項，沒辨識到的可以按「＋ 一列」手動補。<br>
+    🤖 AI 辨識大家共用：每天最多 ${AI_DAY_MAX} 次、每分鐘最多 ${AI_MIN_MAX} 次，每天台灣 16:00／日本 17:00 重置。
+    <b class="${n ? "" : "neg"}">今日剩餘 ${n} 次</b>${n ? "" : "：今天用完了，照片仍可上傳，品項請手動輸入"}</div>`; };
 const rcDate = r => { const d = r.createdAt?.toDate?.(); return d ? d.toLocaleDateString("zh-TW", { timeZone: "Asia/Tokyo", month: "numeric", day: "numeric" }) : ""; };
 function receiptCard(r){
   const L = r.items || [], t = L.reduce((s, x) => s + (Number(x.price) || 0), 0);
@@ -1045,7 +1063,7 @@ function renderShop(){
   const sect = (sec, title, tape) => {
     const body = [...TRIP.people, ""].map(o => ownerBlock(o, sec)).join("");
     const rcs = sec === "b" ? [...receipts].sort((a, b) => (b.createdAt?.seconds || 9e9) - (a.createdAt?.seconds || 9e9)) : [];
-    const rcBlock = sec === "b" ? `<button type="button" class="rcbig" id="rcBig">🧾 上傳收據（拍照自動辨識品項）</button>${rcs.length ? `<div class="sub">🧾 收據 ${rcs.length} 張（品項不必在清單裡）</div>${rcs.map(receiptCard).join("")}` : ""}` : "";
+    const rcBlock = sec === "b" ? `<button type="button" class="rcbig" id="rcBig">🧾 上傳收據（拍照自動辨識品項）</button>${rcHelp()}${rcs.length ? `<div class="sub">🧾 收據 ${rcs.length} 張（品項不必在清單裡）</div>${rcs.map(receiptCard).join("")}` : ""}` : "";
     return `<section class="card"><div class="tape ${tape}"></div><h3>${title}</h3>${rcBlock}${body || (rcs.length ? "" : `<div class="empty">${sec === "b" ? "還沒有買任何東西" : "清單是空的，按下方 ＋ 新增商品"}</div>`)}</section>`;
   };
   document.getElementById("view").innerHTML = `
@@ -1280,6 +1298,7 @@ onSnap(chkCol, s => { chk = s.docs.map(d => ({ id: d.id, ...d.data() }));
   if (tab === "chk") renderChk(); }, onErr);
 onSnap(rcCol, s => { receipts = s.docs.map(d => ({ id: d.id, ...d.data() })); if (tab === "shop") renderShop(); }, onErr);
 onSnap(shopItemCol, s => { shopItems = s.docs.map(d => ({ id: d.id, ...d.data() })); if (tab === "shop") renderShop(); }, onErr);
+onSnap(aiRef, s => { const v = s.data() || {}; aiDay = v.day || ""; aiUsed = Number(v.count) || 0; if (tab === "shop") renderShop(); }, onErr);
 onSnap(setRef, s => { const v = s.data() || {}; rate = v.rate > 0 ? v.rate : 0.21; rateBy = v.updatedBy || ""; rateSrc = v.rateSrc || ""; rateDate = v.rateDate || ""; if (tab === "money") renderMoney(); }, onErr);
 
 }
