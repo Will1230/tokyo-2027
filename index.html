@@ -859,7 +859,7 @@ function shopItemHTML(i){
       ${hasP ? `<div class="sub">${over ? "⚠️ " : ""}${yen(i.priceMin)}–${yen(i.priceMax)}（中位 ${yen(i.priceMed)}）≈ NT$ ${fmt(i.priceMed * rate)}</div>` : ""}
       ${i.bought ? `<div class="sub pos">✅ ${esc(i.boughtBy || "")} 買了${i.boughtPrice > 0 ? `・${withTWD(i.boughtPrice)}` : ""}</div>` : ""}
       ${i.bought ? `<button type="button" class="rcb" data-rc="${i.id}">${i.receipt ? `<img src="${i.receipt}" alt="">` : "🧾 "}收據${i.receiptItems?.length ? `（${i.receiptItems.length} 項）` : i.receipt ? "" : "：上傳"}</button>` : ""}
-      <div class="meta"><a class="map" target="_blank" rel="noopener" href="https://search.rakuten.co.jp/search/mall/${q}/">樂天</a><a class="map" target="_blank" rel="noopener" href="https://search.kakaku.com/${q}/">價格.com</a><a class="map" target="_blank" rel="noopener" href="https://www.google.com/search?q=${q}">Google</a></div>
+      <div class="meta">${i.photo ? `<a class="map" target="_blank" rel="noopener" href="https://lens.google.com/">🔍 以圖搜圖</a>` : ""}<a class="map" target="_blank" rel="noopener" href="https://search.rakuten.co.jp/search/mall/${q}/">樂天</a><a class="map" target="_blank" rel="noopener" href="https://search.kakaku.com/${q}/">價格.com</a><a class="map" target="_blank" rel="noopener" href="https://www.google.com/search?q=${q}">Google</a></div>
     </div></div>`;
 }
 
