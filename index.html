@@ -222,6 +222,12 @@ h1{font-family:"Klee One",serif;font-size:30px;margin:4px 0}
 .rr .pr{width:84px}.rr input{font:inherit;padding:5px 6px;border:1.5px solid var(--line);border-radius:8px;background:#fffdf6;min-width:0}
 .rr .pr{width:84px}
 .rsum{font-weight:700;margin:8px 0;text-align:right}
+.rcard{display:flex;gap:8px;padding:8px;margin:6px 0 8px;border:1.5px dashed var(--line);border-radius:12px;background:#fffdf6;cursor:pointer}
+.rcard>img{width:56px;height:56px;object-fit:cover;border-radius:8px;flex:none}
+.rcard .sb{flex:1;min-width:0}
+.rli{display:flex;justify-content:space-between;gap:8px;font-size:13px;padding:2px 0;border-bottom:1px dotted var(--line)}
+.rli span:first-child{min-width:0;overflow-wrap:anywhere}.rli span:last-child{flex:none}
+.rli.tot{font-weight:700;border:0}
 @media(max-width:700px){.rvb{flex-direction:column}.rvb .rim img{max-height:42vh}}
 .sgrp{margin:6px 0 4px}
 .sgh{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:7px 8px;background:#f6efdf;border-radius:10px;cursor:pointer;font-size:15px}
@@ -311,6 +317,7 @@ const col = collection(db, "trips", tripId, "items");
 const expCol = collection(db, "trips", tripId, "expenses");
 const shopGroupCol = collection(db, "trips", tripId, "shopGroups");
 const shopItemCol = collection(db, "trips", tripId, "shopItems");
+const rcCol = collection(db, "trips", tripId, "receipts");
 const chkCol = collection(db, "trips", tripId, "checklist");
 /* 樂天市場商品搜尋（空字串＝不呼叫 API，只顯示搜尋按鈕）。到 webservice.rakuten.co.jp 申請後填入 */
 const RAKUTEN_APP_ID = "", RAKUTEN_ACCESS_KEY = "";
@@ -321,7 +328,7 @@ const setRef = doc(db, "trips", tripId, "settings", "main");
 /* ---------- state ---------- */
 let items = [], synced = false;
 let chk = [], chkOpen = localStorage.getItem("chkOpen") !== "0";
-let expenses = [], shopGroups = [], shopItems = [], rate = 0.21, rateBy = "", rateSrc = "", rateDate = "";
+let expenses = [], shopGroups = [], shopItems = [], receipts = [], rate = 0.21, rateBy = "", rateSrc = "", rateDate = "";
 let tab = localStorage.getItem("tab") || "plan";
 if (tab === "room") tab = "plan";
 const CATS = { food:"🍱 餐飲", transport:"🚃 交通", stay:"🏨 住宿", shop:"🛍️ 購物", ticket:"🎫 門票", other:"📦 其他" };
@@ -888,15 +895,18 @@ function zoomImg(src, lens){
 }
 function openReceipt(id){
   if (!me) return askWho();
-  const it0 = shopItems.find(i => i.id === id); if (!it0) return;
-  const ref = doc(shopItemCol, id);
-  let rec = it0.receipt || "", rows = (it0.receiptItems || []).map(x => ({ jp: x.jp || "", zh: x.zh || "", price: Number(x.price) || 0 })), busy = "", dirty = false;
+  const r0 = id ? receipts.find(r => r.id === id) : null; if (id && !r0) return;
+  let ref = id ? doc(rcCol, id) : null;
+  let rec = r0?.img || "", shop = r0?.shop || "", rows = (r0?.items || []).map(x => ({ jp: x.jp || "", zh: x.zh || "", price: Number(x.price) || 0 })), busy = "", dirty = false;
+  const clean = () => rows.filter(r => r.zh.trim() || r.jp.trim()).slice(0, 60).map(r => ({ jp: r.jp.slice(0, 120), zh: r.zh.slice(0, 120), price: r.price }));
+  const put = async () => { const data = { img: rec, shop: shop.trim().slice(0, 40), items: clean(), updatedBy: me, updatedAt: serverTimestamp() };
+    if (ref) await updateDoc(ref, data); else ref = await addDoc(rcCol, { ...data, createdBy: me, createdAt: serverTimestamp() }); };
   const ov = document.createElement("div"); ov.className = "rv";
   const sum = () => rows.reduce((s, r) => s + (Number(r.price) || 0), 0);
-  const stamp = () => ({ updatedBy: me, updatedAt: serverTimestamp() });
   const draw = () => {
     ov.innerHTML = `<div class="rvb"><div class="rim">${rec ? `<img id="rImg" src="${rec}" alt="收據">` : `<div class="empty">還沒有收據照片</div>`}</div>
-      <div class="rtx"><h2>🧾 ${esc(it0.name)}</h2>
+      <div class="rtx"><h2>🧾 收據</h2>
+      <div class="rr"><div class="nm"><input id="rShop" placeholder="店名（選填）" maxlength="40" value="${esc(shop)}"></div></div>
       ${busy ? `<div class="sub">⏳ ${busy}</div>` : ""}
       ${rec ? `<div id="rRows">${rows.map((r, k) => `<div class="rr"><div class="nm"><input data-k="${k}" data-f="zh" value="${esc(r.zh)}" maxlength="120"><small>${esc(r.jp)}</small></div>
         <input class="pr" data-k="${k}" data-f="price" type="number" inputmode="numeric" value="${r.price}"><button type="button" class="btn del" data-rm="${k}" aria-label="刪除此列">✕</button></div>`).join("") || `<div class="empty">還沒有辨識結果</div>`}</div>
@@ -910,29 +920,39 @@ function openReceipt(id){
     g("#rIn").onchange = async e => { const f = e.target.files[0]; if (!f) return;
       try { busy = "處理圖片…"; draw(); rec = await shrinkImg(f, 1600, 400000); rows = []; await ai(true); }
       catch (err) { busy = ""; draw(); toast(err.message); } };
+    g("#rShop").oninput = e => { shop = e.target.value; dirty = true; };
     if (!rec) return;
     g("#rAI").onclick = () => ai(false);
     g("#rAdd").onclick = () => { rows.push({ jp: "", zh: "", price: 0 }); dirty = true; draw(); };
     g("#rDel").onclick = async () => { if (!confirm("移除這張收據和辨識結果？")) return;
-      try { await updateDoc(ref, { receipt: "", receiptItems: [], ...stamp() }); ov.remove(); toast("已移除"); } catch (err) { toast("失敗：" + err.code); } };
+      try { if (ref) await deleteDoc(ref); ov.remove(); toast("已移除"); } catch (err) { toast("失敗：" + err.code); } };
     ov.querySelectorAll("[data-k][data-f]").forEach(inp => inp.oninput = () => { const r = rows[inp.dataset.k]; r[inp.dataset.f] = inp.dataset.f === "price" ? Math.round(Number(inp.value) || 0) : inp.value; dirty = true;
       const s = ov.querySelector(".rsum"); if (s) s.innerHTML = `合計 ${yen(sum())}<small> ≈ NT$ ${fmt(sum() * rate)}</small>`; });
     ov.querySelectorAll("[data-rm]").forEach(b => b.onclick = () => { rows.splice(Number(b.dataset.rm), 1); dirty = true; draw(); });
     g("#rSave").onclick = async () => {
-      try { await updateDoc(ref, { receipt: rec, receiptItems: rows.filter(r => r.zh.trim() || r.jp.trim()).slice(0, 60).map(r => ({ jp: r.jp.slice(0, 120), zh: r.zh.slice(0, 120), price: r.price })), ...stamp() }); dirty = false; ov.remove(); toast("收據已儲存"); }
+      try { await put(); dirty = false; ov.remove(); toast("收據已儲存"); }
       catch (err) { toast("儲存失敗：" + (err.code || err.message)); }
     };
   };
   const ai = async save => {
     busy = "AI 辨識收據中…（約 5–15 秒）"; draw();
     try { rows = (await readReceipt(rec)).items.slice(0, 60).map(r => ({ jp: r.jp || "", zh: r.zh || "", price: Math.round(r.price) || 0 })); busy = ""; dirty = true;
-      if (save) await updateDoc(ref, { receipt: rec, receiptItems: rows, ...stamp() });
+      if (save) await put();
       draw(); if (!rows.length) toast("沒有辨識到品項，可手動新增"); }
     catch (err) { busy = ""; draw(); toast(err.message || "辨識失敗");
-      if (save) { try { await updateDoc(ref, { receipt: rec, receiptItems: [], ...stamp() }); } catch {} } }
+      if (save) { try { await put(); } catch {} } }
   };
   ov.onclick = e => { if (e.target === ov && (!dirty || confirm("有尚未儲存的修改，確定關閉？"))) ov.remove(); };
   document.body.appendChild(ov); draw();
+  if (!id) ov.querySelector("#rIn").click();
+}
+const rcDate = r => { const d = r.createdAt?.toDate?.(); return d ? d.toLocaleDateString("zh-TW", { timeZone: "Asia/Tokyo", month: "numeric", day: "numeric" }) : ""; };
+function receiptCard(r){
+  const L = r.items || [], t = L.reduce((s, x) => s + (Number(x.price) || 0), 0);
+  return `<div class="rcard" data-rcv="${r.id}"><img src="${r.img}" alt=""><div class="sb">
+    <div class="ttl">${esc(r.shop || "收據")}<span class="muted"> ${rcDate(r)}${r.createdBy ? `・${esc(r.createdBy)}` : ""}</span></div>
+    ${L.map(x => `<div class="rli"><span>${esc(x.zh || x.jp)}</span><span>${yen(x.price)}</span></div>`).join("") || `<div class="sub">沒有品項，點一下編輯</div>`}
+    ${L.length ? `<div class="rli tot"><span>合計 ${L.length} 項</span><span>${withTWD(t)}</span></div>` : ""}</div></div>`;
 }
 
 const shopSel = new Set();
@@ -948,7 +968,6 @@ function shopItemHTML(i){
       ${i.budget > 0 ? `<div class="sub">預算 ${withTWD(i.budget)}</div>` : ""}
       ${hasP ? `<div class="sub">${over ? "⚠️ " : ""}${yen(i.priceMin)}–${yen(i.priceMax)}（中位 ${yen(i.priceMed)}）≈ NT$ ${fmt(i.priceMed * rate)}</div>` : ""}
       ${i.bought ? `<div class="sub pos">✅ ${esc(i.boughtBy || "")} 買了${i.boughtPrice > 0 ? `・${withTWD(i.boughtPrice)}` : ""}</div>` : ""}
-      ${i.bought ? `<button type="button" class="rcb" data-rc="${i.id}">${i.receipt ? `<img src="${i.receipt}" alt="">` : "🧾 "}收據${i.receiptItems?.length ? `（${i.receiptItems.length} 項）` : i.receipt ? "" : "：上傳"}</button>` : ""}
       <div class="meta">${i.photo ? `<a class="map" target="_blank" rel="noopener" href="https://lens.google.com/">🔍 以圖搜圖</a>` : ""}<a class="map" target="_blank" rel="noopener" href="https://search.rakuten.co.jp/search/mall/${q}/">樂天</a><a class="map" target="_blank" rel="noopener" href="https://search.kakaku.com/${q}/">價格.com</a><a class="map" target="_blank" rel="noopener" href="https://www.google.com/search?q=${q}">Google</a></div>
       <div class="selhint">樂天／價格.com／Google 以「商品名稱」搜尋</div>
     </div>
@@ -995,7 +1014,9 @@ function renderShop(){
   };
   const sect = (sec, title, tape) => {
     const body = [...TRIP.people, ""].map(o => ownerBlock(o, sec)).join("");
-    return `<section class="card"><div class="tape ${tape}"></div><h3>${title}</h3>${sec === "b" ? `<button type="button" class="rcbig" id="rcBig">🧾 上傳收據（可含多樣商品）</button>` : ""}${body || `<div class="empty">${sec === "b" ? "還沒有買任何東西" : "清單是空的，按下方 ＋ 新增商品"}</div>`}</section>`;
+    const rcs = sec === "b" ? [...receipts].sort((a, b) => (b.createdAt?.seconds || 9e9) - (a.createdAt?.seconds || 9e9)) : [];
+    const rcBlock = sec === "b" ? `<button type="button" class="rcbig" id="rcBig">🧾 上傳收據（拍照自動辨識品項）</button>${rcs.length ? `<div class="sub">🧾 收據 ${rcs.length} 張（品項不必在清單裡）</div>${rcs.map(receiptCard).join("")}` : ""}` : "";
+    return `<section class="card"><div class="tape ${tape}"></div><h3>${title}</h3>${rcBlock}${body || (rcs.length ? "" : `<div class="empty">${sec === "b" ? "還沒有買任何東西" : "清單是空的，按下方 ＋ 新增商品"}</div>`)}</section>`;
   };
   document.getElementById("view").innerHTML = `
     <div class="pagehead">🛍️ 購物清單<small>${un.length} 未買／共 ${live.length}</small></div>
@@ -1010,22 +1031,12 @@ function renderShop(){
   v.querySelectorAll("[data-ge]").forEach(b => b.onclick = e => { e.stopPropagation(); openGroup(gById(b.dataset.ge)); });
   v.querySelectorAll("[data-chk]").forEach(b => { b.onclick = e => e.stopPropagation(); b.onchange = () => toggleBought(b.dataset.chk, b.checked); });
   v.querySelectorAll("[data-zoom]").forEach(im => im.onclick = e => { e.stopPropagation(); zoomImg(im.getAttribute("src"), true); });
-  v.querySelectorAll("[data-rc]").forEach(b => b.onclick = e => { e.stopPropagation(); openReceipt(b.dataset.rc); });
+  v.querySelectorAll("[data-rcv]").forEach(b => b.onclick = () => openReceipt(b.dataset.rcv));
   v.querySelectorAll(".shopit").forEach(el => el.onclick = e => { if (!e.target.closest("a,label,button,[data-zoom]")) openShopItem(shopItems.find(i => i.id === el.dataset.id)); });
   document.getElementById("addGrp").onclick = () => openGroup(null);
   const rcBig = document.getElementById("rcBig");
-  if (rcBig) rcBig.onclick = () => {
-    if (!me) return askWho();
-    const L = live.filter(i => i.bought);
-    if (!L.length) return toast("先把已買的商品打勾，再上傳收據");
-    const ov = document.createElement("div"); ov.className = "rv";
-    ov.innerHTML = `<div class="rvb" style="display:block;max-width:460px"><h2>🧾 這張收據要掛在哪個商品上？</h2><div class="sub">收據上的所有品項都會辨識，選收據上任一個已買商品即可</div>
-      <div class="rpl">${L.map(i => `<button type="button" data-pk="${i.id}">${i.receipt ? "🧾 " : ""}${esc(i.name)}<small>${esc(itemOwner(i) || "其他")}${i.receiptItems?.length ? `・已有收據 ${i.receiptItems.length} 項` : ""}</small></button>`).join("")}</div>
-      <div class="btns"><button type="button" class="btn" id="pkX">取消</button></div></div>`;
-    document.body.appendChild(ov);
-    ov.querySelector("#pkX").onclick = () => ov.remove();
-    ov.querySelectorAll("[data-pk]").forEach(b => b.onclick = () => { ov.remove(); openReceipt(b.dataset.pk); });
-  };
+  if (rcBig) rcBig.onclick = () => openReceipt(null);
+
   v.querySelectorAll("[data-sel]").forEach(b => { b.onclick = e => e.stopPropagation(); b.onchange = () => {
     b.checked ? shopSel.add(b.dataset.sel) : shopSel.delete(b.dataset.sel); b.closest(".shopit").classList.toggle("picked", b.checked); selBar(); }; });
   selBar();
@@ -1227,6 +1238,7 @@ onSnapshot(shopGroupCol, s => { shopGroups = s.docs.map(d => ({ id: d.id, ...d.d
 onSnapshot(chkCol, s => { chk = s.docs.map(d => ({ id: d.id, ...d.data() }));
   if (!s.metadata.fromCache && !s.size) CHK_DEFAULT.forEach((t, i) => setDoc(doc(chkCol, "d" + (i + 1)), { title: t, order: i + 1, deleted: false, doneBy: [], createdBy: "系統", createdAt: serverTimestamp(), updatedBy: "系統", updatedAt: serverTimestamp() }).catch(() => {}));
   if (tab === "chk") renderChk(); }, onErr);
+onSnapshot(rcCol, s => { receipts = s.docs.map(d => ({ id: d.id, ...d.data() })); if (tab === "shop") renderShop(); }, onErr);
 onSnapshot(shopItemCol, s => { shopItems = s.docs.map(d => ({ id: d.id, ...d.data() })); if (tab === "shop") renderShop(); }, onErr);
 onSnapshot(setRef, s => { const v = s.data() || {}; rate = v.rate > 0 ? v.rate : 0.21; rateBy = v.updatedBy || ""; rateSrc = v.rateSrc || ""; rateDate = v.rateDate || ""; if (tab === "money") renderMoney(); }, onErr);
 
