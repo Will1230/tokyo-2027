@@ -71,8 +71,8 @@ h1{font-family:"Klee One",serif;font-size:30px;margin:4px 0}
 .day.on small{color:#e7dccb}
 .todaybtn{border:1.5px dashed var(--red);background:#fff;color:var(--red);font-weight:700;border-radius:10px;padding:4px 10px;font-size:13px;white-space:nowrap}
 .chkc{background:#fffdf8;border:1.5px solid var(--line);border-radius:12px;padding:8px 12px;margin:10px 0 0}
-.chkc summary{cursor:pointer;font-weight:700;list-style:none}
-.chkc summary small{font-weight:400;color:var(--sub);margin-left:6px}
+.chkc .chkh{font-weight:700;font-size:17px;padding:4px 0 6px}
+.chkc .chkh small{font-weight:400;color:var(--sub);margin-left:6px}
 .chkr{display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px dashed var(--grid)}
 .chkr input{width:20px;height:20px;accent-color:var(--red);flex:none}
 .chkr .t{flex:1;min-width:0;font-size:14.5px}
@@ -140,9 +140,9 @@ h1{font-family:"Klee One",serif;font-size:30px;margin:4px 0}
 .hrs{font-size:11.5px;color:var(--sub)}
 
 /* tab bar */
-.tabbar{position:fixed;left:0;right:0;bottom:0;z-index:20;background:rgba(255,253,248,.96);border-top:1.5px solid var(--line);padding:4px 6px calc(6px + env(safe-area-inset-bottom));display:grid;grid-template-columns:repeat(5,1fr);align-items:end}
+.tabbar{position:fixed;left:0;right:0;bottom:0;z-index:20;background:rgba(255,253,248,.96);border-top:1.5px solid var(--line);padding:4px 6px calc(6px + env(safe-area-inset-bottom));display:grid;grid-template-columns:repeat(6,1fr);align-items:end}
 .tabbar button{border:none;background:none;display:flex;flex-direction:column;align-items:center;gap:0;font-size:21px;line-height:1.2;padding:4px 0;color:var(--sub)}
-.tabbar button span{font-size:11.5px;padding:0 4px}
+.tabbar button span{font-size:11.5px;padding:0 2px;white-space:nowrap}
 .tabbar button.on{color:var(--ink)}
 .tabbar button.on span{background:linear-gradient(transparent 50%,rgba(239,212,139,.95) 50%);font-weight:700}
 .tabbar .fab{width:56px;height:56px;margin:-26px auto 0;border-radius:50%;background:var(--red);color:#fff;border:2px solid var(--line);box-shadow:var(--shadow);font-size:30px;justify-content:center;padding:0;transform:rotate(-4deg)}
@@ -361,9 +361,10 @@ function shell(){
   </div></div>
   <div class="wrap" id="view"></div>
   <nav class="tabbar">
+    <button data-tab="chk">📋<span>清單</span></button>
     <button data-tab="plan">📅<span>行程</span></button>
-    <button data-tab="money">💰<span>帳本</span></button>
     <button class="fab" id="addBtn" aria-label="新增">＋</button>
+    <button data-tab="money">💰<span>帳本</span></button>
     <button data-tab="shop">🛍️<span>購物</span></button>
     <button id="moreBtn">⋯<span>垃圾桶・分享</span></button>
   </nav>`;
@@ -371,6 +372,7 @@ function shell(){
   document.getElementById("addBtn").onclick = () => {
     if (tab === "money") return openExpense(null);
     if (tab === "shop") return openShopItem(null);
+    if (tab === "chk") { const i = document.getElementById("chkNew"); if (i) { i.scrollIntoView({ block: "center" }); i.focus(); } return; }
     openEdit(null, { day: curDay, group: ["A","B","C"].includes(filter) ? filter : "A" });
   };
   document.getElementById("moreBtn").onclick = openMore;
@@ -383,6 +385,7 @@ function setTab(t){ tab = t; document.getElementById("selbar")?.remove(); localS
 function buildView(){
   document.querySelectorAll("[data-tab]").forEach(b => b.classList.toggle("on", b.dataset.tab === tab));
   const v = document.getElementById("view");
+  if (tab === "chk") { v.innerHTML = `<div id="chk"></div>`; return; }
   if (tab !== "plan") { v.innerHTML = ""; return; }
   v.innerHTML = `
     <section class="hero">
@@ -393,7 +396,6 @@ function buildView(){
       <div class="stats"><div><b>6</b>天</div><div><b>3</b>位旅伴</div><div><b>4</b>段航班</div></div>
       <div class="count"><div class="tape p"></div><div id="count"></div></div>
     </section>
-    <div id="chk"></div>
     <nav class="days" id="days"></nav>
     <div class="filters" id="filters"></div>
     <div id="dayview"></div>`;
@@ -536,11 +538,10 @@ const chkLive = () => chk.filter(c => !c.deleted).sort((a, b) => (a.order || 0) 
 function renderChk(){
   const el = document.getElementById("chk"); if (!el) return;
   const L = chkLive(), mine = L.filter(c => (c.doneBy || []).includes(me)).length;
-  el.innerHTML = `<details class="chkc" ${chkOpen ? "open" : ""}><summary>📋 出發前清單<small>${me ? `${me}：${mine}/${L.length}` : `共 ${L.length} 項`}（每人各自勾）</small></summary>
+  el.innerHTML = `<div class="chkc"><div class="chkh">📋 出發前清單<small>${me ? `${me}：${mine}/${L.length}` : `共 ${L.length} 項`}（每人各自勾）</small></div>
     ${L.map(c => { const d = c.doneBy || [], on = d.includes(me); return `<div class="chkr ${on ? "dn" : ""}"><input type="checkbox" data-ck="${c.id}" ${on ? "checked" : ""}>
       <span class="t" data-ct="${c.id}">${esc(c.title)}${d.length ? `<br><span class="who">✓ ${d.map(esc).join("、")}</span>` : ""}</span><button class="x" data-cx="${c.id}" aria-label="刪除">✕</button></div>`; }).join("") || `<div class="empty">清單是空的</div>`}
-    <div class="chka"><input id="chkNew" maxlength="80" placeholder="新增項目…"><button id="chkAdd">＋</button></div></details>`;
-  el.querySelector("details").ontoggle = e => { chkOpen = e.target.open; localStorage.setItem("chkOpen", chkOpen ? "1" : "0"); };
+    <div class="chka"><input id="chkNew" maxlength="80" placeholder="新增項目…"><button id="chkAdd">＋</button></div></div>`;
   const guard = fn => async (...a) => { if (!me) return askWho(); try { await fn(...a); } catch (err) { toast("儲存失敗：" + err.code); } };
   el.querySelectorAll("[data-ck]").forEach(b => b.onchange = guard(async () => { const c = chk.find(x => x.id === b.dataset.ck), d = c.doneBy || [];
     await updateDoc(doc(chkCol, c.id), { doneBy: b.checked ? [...new Set([...d, me])] : d.filter(n => n !== me), updatedBy: me, updatedAt: serverTimestamp() }); }));
@@ -557,7 +558,8 @@ function renderAll(){
   renderTop();
   if (tab === "money") renderMoney();
   else if (tab === "shop") renderShop();
-  else { renderDays(); renderDay(); renderChk(); }
+  else if (tab === "chk") renderChk();
+  else { renderDays(); renderDay(); }
 }
 
 /* ---------- modals ---------- */
@@ -1191,7 +1193,7 @@ onSnapshot(expCol, s => { expenses = s.docs.map(d => ({ id: d.id, ...d.data() })
 onSnapshot(shopGroupCol, s => { shopGroups = s.docs.map(d => ({ id: d.id, ...d.data() })); if (tab === "shop") renderShop(); }, onErr);
 onSnapshot(chkCol, s => { chk = s.docs.map(d => ({ id: d.id, ...d.data() }));
   if (!s.metadata.fromCache && !s.size) CHK_DEFAULT.forEach((t, i) => setDoc(doc(chkCol, "d" + (i + 1)), { title: t, order: i + 1, deleted: false, doneBy: [], createdBy: "系統", createdAt: serverTimestamp(), updatedBy: "系統", updatedAt: serverTimestamp() }).catch(() => {}));
-  if (tab === "plan") renderChk(); }, onErr);
+  if (tab === "chk") renderChk(); }, onErr);
 onSnapshot(shopItemCol, s => { shopItems = s.docs.map(d => ({ id: d.id, ...d.data() })); if (tab === "shop") renderShop(); }, onErr);
 onSnapshot(setRef, s => { const v = s.data() || {}; rate = v.rate > 0 ? v.rate : 0.21; rateBy = v.updatedBy || ""; if (tab === "money") renderMoney(); }, onErr);
 
