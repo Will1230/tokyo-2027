@@ -358,7 +358,8 @@ let aiDay = "", aiUsed = 0;
 const ptDay = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles" }).format(new Date());
 const aiLeft = () => Math.max(0, AI_DAY_MAX - (aiDay === ptDay() ? aiUsed : 0));
 const aiBump = async full => { const d = ptDay(), cur = aiDay === d ? aiUsed : 0;
-  try { await setDoc(aiRef, { day: d, count: Math.min(full ? Math.max(cur, AI_DAY_MAX) : cur + 1, 999), updatedBy: me || "", updatedAt: serverTimestamp() }); } catch {} };
+  aiDay = d; aiUsed = Math.min(full ? Math.max(cur, AI_DAY_MAX) : cur + 1, 999);
+  try { await setDoc(aiRef, { day: d, count: aiUsed, updatedBy: me || "", updatedAt: serverTimestamp() }); } catch {} };
 
 /* ---------- state ---------- */
 let items = [], synced = false;
