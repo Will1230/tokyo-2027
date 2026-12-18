@@ -791,12 +791,10 @@ async function gemini(prompt, dataUrl, schema){
   const j = await r.json();
   return JSON.parse((j.candidates?.[0]?.content?.parts || []).map(p => p.text || "").join(""));
 }
-const idProduct = url => gemini("這是一張商品照片（可能在日本購買）。請找出商品的正式名稱：name=包裝上的原文名稱（日文優先，含品牌，簡短，適合拿去搜尋）；zh=繁體中文（台灣用語）的名稱。看不出來就回傳空字串。", url,
-  { type: "OBJECT", properties: { name: { type: "STRING" }, zh: { type: "STRING" } }, required: ["name", "zh"] });
 const readReceipt = url => gemini("這是日本購物收據。列出每一個購買的商品：jp=收據上的原文，zh=翻成繁體中文（台灣用語），price=該列的金額（日圓整數；折扣列用負數）。不要列出小計、合計、稅額、付款方式、找零。", url,
   { type: "OBJECT", properties: { items: { type: "ARRAY", items: { type: "OBJECT", properties: { jp: { type: "STRING" }, zh: { type: "STRING" }, price: { type: "INTEGER" } }, required: ["jp", "zh", "price"] } } }, required: ["items"] });
-function zoomImg(src){
-  const z = document.createElement("div"); z.className = "zm"; z.innerHTML = `<img src="${src}" alt="">`;
+function zoomImg(src, lens){
+  const z = document.createElement("div"); z.className = "zm"; z.innerHTML = `<img src="${src}" alt="">` + (lens ? `<a class="btn" href="https://lens.google.com/" target="_blank" rel="noopener" style="position:fixed;bottom:24px;left:50%;transform:translateX(-50%)">🔍 以圖搜圖（到 Lens 選這張圖）</a>` : "");
   z.onclick = () => z.remove(); document.body.appendChild(z);
 }
 function openReceipt(id){
@@ -919,7 +917,7 @@ function renderShop(){
   v.querySelectorAll("[data-addi]").forEach(b => b.onclick = () => openShopItem(null, { owner: b.dataset.addi }));
   v.querySelectorAll("[data-ge]").forEach(b => b.onclick = e => { e.stopPropagation(); openGroup(gById(b.dataset.ge)); });
   v.querySelectorAll("[data-chk]").forEach(b => { b.onclick = e => e.stopPropagation(); b.onchange = () => toggleBought(b.dataset.chk, b.checked); });
-  v.querySelectorAll("[data-zoom]").forEach(im => im.onclick = e => { e.stopPropagation(); zoomImg(im.getAttribute("src")); });
+  v.querySelectorAll("[data-zoom]").forEach(im => im.onclick = e => { e.stopPropagation(); zoomImg(im.getAttribute("src"), true); });
   v.querySelectorAll("[data-rc]").forEach(b => b.onclick = e => { e.stopPropagation(); openReceipt(b.dataset.rc); });
   v.querySelectorAll(".shopit").forEach(el => el.onclick = e => { if (!e.target.closest("a,label,button,[data-zoom]")) openShopItem(shopItems.find(i => i.id === el.dataset.id)); });
   document.getElementById("addGrp").onclick = () => openGroup(null);
@@ -952,9 +950,9 @@ function openShopItem(it, preset = {}){
   open(`<h2>${it ? "✏️ 修改商品" : "＋ 新增商品"}</h2>
     <form id="sf">
       <label class="f">商品名稱 *（也會拿來搜尋）<input name="name" required maxlength="120" value="${esc(v.name)}" placeholder="例：ポケモン カード"></label>
-      <div class="f">商品圖片（可拍照；名稱空白時會自動辨識）<div class="phr"><img id="phImg" alt="" ${photo ? `src="${photo}"` : "hidden"}>
+      <div class="f">商品圖片（可拍照，可用 Google 以圖搜圖找資訊）<div class="phr"><img id="phImg" alt="" ${photo ? `src="${photo}"` : "hidden"}>
         <label class="btn">📷 選擇／拍照<input type="file" id="phIn" accept="image/*" hidden></label>
-        <button type="button" class="btn" id="phAI" ${photo ? "" : "hidden"}>🔍 辨識名稱</button><button type="button" class="btn del" id="phRm" ${photo ? "" : "hidden"}>移除圖片</button></div>
+        <a class="btn" id="phAI" href="https://lens.google.com/" target="_blank" rel="noopener" ${photo ? "" : "hidden"}>🔍 以圖搜圖</a><button type="button" class="btn del" id="phRm" ${photo ? "" : "hidden"}>移除圖片</button></div>
         <div class="sub" id="phSt"></div></div>
       <div class="row">
         <label class="f">數量<input name="qty" type="number" inputmode="numeric" min="1" max="999" value="${esc(v.qty || 1)}"></label>
@@ -981,17 +979,8 @@ function openShopItem(it, preset = {}){
   sfm.groupId.onchange = () => { if (sfm.groupId.value) sfm.owner.value = gOwner(sfm.groupId.value); sfm.owner.disabled = !!sfm.groupId.value; };
   sfm.groupId.onchange();
   const phSt = document.getElementById("phSt"), phShow = () => { ["phImg", "phAI", "phRm"].forEach(k => document.getElementById(k).hidden = !photo); if (photo) document.getElementById("phImg").src = photo; };
-  const phIdent = async () => {
-    phSt.textContent = "⏳ AI 辨識商品中…";
-    try { const r = await idProduct(photo);
-      if (r.name) { if (!sfm.name.value.trim() || confirm(`把名稱改成「${r.name}」？`)) sfm.name.value = r.name; if (r.zh && !sfm.note.value.trim()) sfm.note.value = r.zh; phSt.textContent = "✅ 辨識：" + r.name + (r.zh ? `（${r.zh}）` : ""); }
-      else phSt.textContent = "沒辨識出商品名稱，請手動填寫"; }
-    catch (err) { phSt.textContent = "⚠️ " + (err.message || "辨識失敗") + "，請手動填寫"; }
-  };
   document.getElementById("phIn").onchange = async e => { const f = e.target.files[0]; if (!f) return;
-    try { phSt.textContent = "處理圖片…"; photo = await shrinkImg(f, 900, 200000); phShow(); phSt.textContent = "";
-      if (!sfm.name.value.trim()) phIdent(); } catch (err) { phSt.textContent = "⚠️ " + err.message; } };
-  document.getElementById("phAI").onclick = phIdent;
+    try { phSt.textContent = "處理圖片…"; photo = await shrinkImg(f, 900, 200000); phShow(); phSt.textContent = ""; } catch (err) { phSt.textContent = "⚠️ " + err.message; } };
   document.getElementById("phRm").onclick = () => { photo = ""; phShow(); phSt.textContent = ""; };
   document.getElementById("cancelS").onclick = close;
   if (it) document.getElementById("delS").onclick = async () => {
