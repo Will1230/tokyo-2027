@@ -207,6 +207,10 @@ h1{font-family:"Klee One",serif;font-size:30px;margin:4px 0}
 .phr img{width:72px;height:72px;object-fit:cover;border-radius:8px;border:1px solid var(--grid)}
 .zm{position:fixed;inset:0;z-index:70;background:rgba(20,16,12,.85);display:flex;align-items:center;justify-content:center;padding:12px;cursor:zoom-out}
 .zm img{max-width:100%;max-height:100%;border-radius:8px;background:#fff}
+.rcbig{display:block;width:100%;margin:2px 0 8px;padding:12px;border:2px dashed var(--line);border-radius:12px;background:#fff6dc;font:inherit;font-size:16px;font-weight:700;cursor:pointer}
+.rpl{display:flex;flex-direction:column;gap:6px;max-height:60vh;overflow:auto;margin-top:8px}
+.rpl button{text-align:left;padding:10px 12px;border:1.5px solid var(--line);border-radius:10px;background:#fff;font:inherit;font-size:15px}
+.rpl button small{color:var(--sub);margin-left:6px}
 .rv{position:fixed;inset:0;z-index:65;background:rgba(40,34,30,.6);display:flex;align-items:center;justify-content:center;padding:10px}
 .rvb{background:var(--card);border:1.5px solid var(--line);border-radius:16px;width:100%;max-width:960px;max-height:96vh;overflow:auto;display:flex;gap:14px;padding:14px}
 .rvb .rim{flex:1.2;min-width:0;text-align:center}
@@ -975,7 +979,7 @@ function renderShop(){
   };
   const sect = (sec, title, tape) => {
     const body = [...TRIP.people, ""].map(o => ownerBlock(o, sec)).join("");
-    return `<section class="card"><div class="tape ${tape}"></div><h3>${title}</h3>${body || `<div class="empty">${sec === "b" ? "還沒有買任何東西" : "清單是空的，按下方 ＋ 新增商品"}</div>`}</section>`;
+    return `<section class="card"><div class="tape ${tape}"></div><h3>${title}</h3>${sec === "b" ? `<button type="button" class="rcbig" id="rcBig">🧾 上傳收據（可含多樣商品）</button>` : ""}${body || `<div class="empty">${sec === "b" ? "還沒有買任何東西" : "清單是空的，按下方 ＋ 新增商品"}</div>`}</section>`;
   };
   document.getElementById("view").innerHTML = `
     <div class="pagehead">🛍️ 購物清單<small>${un.length} 未買／共 ${live.length}</small></div>
@@ -993,6 +997,19 @@ function renderShop(){
   v.querySelectorAll("[data-rc]").forEach(b => b.onclick = e => { e.stopPropagation(); openReceipt(b.dataset.rc); });
   v.querySelectorAll(".shopit").forEach(el => el.onclick = e => { if (!e.target.closest("a,label,button,[data-zoom]")) openShopItem(shopItems.find(i => i.id === el.dataset.id)); });
   document.getElementById("addGrp").onclick = () => openGroup(null);
+  const rcBig = document.getElementById("rcBig");
+  if (rcBig) rcBig.onclick = () => {
+    if (!me) return askWho();
+    const L = live.filter(i => i.bought);
+    if (!L.length) return toast("先把已買的商品打勾，再上傳收據");
+    const ov = document.createElement("div"); ov.className = "rv";
+    ov.innerHTML = `<div class="rvb" style="display:block;max-width:460px"><h2>🧾 這張收據要掛在哪個商品上？</h2><div class="sub">收據上的所有品項都會辨識，選收據上任一個已買商品即可</div>
+      <div class="rpl">${L.map(i => `<button type="button" data-pk="${i.id}">${i.receipt ? "🧾 " : ""}${esc(i.name)}<small>${esc(itemOwner(i) || "其他")}${i.receiptItems?.length ? `・已有收據 ${i.receiptItems.length} 項` : ""}</small></button>`).join("")}</div>
+      <div class="btns"><button type="button" class="btn" id="pkX">取消</button></div></div>`;
+    document.body.appendChild(ov);
+    ov.querySelector("#pkX").onclick = () => ov.remove();
+    ov.querySelectorAll("[data-pk]").forEach(b => b.onclick = () => { ov.remove(); openReceipt(b.dataset.pk); });
+  };
   v.querySelectorAll("[data-sel]").forEach(b => { b.onclick = e => e.stopPropagation(); b.onchange = () => {
     b.checked ? shopSel.add(b.dataset.sel) : shopSel.delete(b.dataset.sel); b.closest(".shopit").classList.toggle("picked", b.checked); selBar(); }; });
   selBar();
