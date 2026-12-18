@@ -70,6 +70,18 @@ h1{font-family:"Klee One",serif;font-size:30px;margin:4px 0}
 .day.on{background:var(--ink);color:#fff;transform:rotate(0) scale(1.06)}
 .day.on small{color:#e7dccb}
 .todaybtn{border:1.5px dashed var(--red);background:#fff;color:var(--red);font-weight:700;border-radius:10px;padding:4px 10px;font-size:13px;white-space:nowrap}
+.chkc{background:#fffdf8;border:1.5px solid var(--line);border-radius:12px;padding:8px 12px;margin:10px 0 0}
+.chkc summary{cursor:pointer;font-weight:700;list-style:none}
+.chkc summary small{font-weight:400;color:var(--sub);margin-left:6px}
+.chkr{display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px dashed var(--grid)}
+.chkr input{width:20px;height:20px;accent-color:var(--red);flex:none}
+.chkr .t{flex:1;min-width:0;font-size:14.5px}
+.chkr.dn .t{text-decoration:line-through;color:var(--sub)}
+.chkr .who{font-size:11px;color:var(--sub)}
+.chkr .x{border:none;background:none;color:var(--sub);font-size:16px;padding:2px 6px}
+.chka{display:flex;gap:6px;margin-top:8px}
+.chka input{flex:1;min-width:0;border:1.5px solid var(--line);border-radius:8px;padding:6px 8px;font-size:14px;background:#fff}
+.chka button{border:1.5px solid var(--ink);background:var(--ink);color:#fff;border-radius:8px;padding:0 12px}
 .tdcard{background:#fff8e1;border:1.5px solid var(--line);border-radius:12px;padding:9px 12px;margin:0 0 10px;font-size:14px;line-height:1.7}
 .tdcard b{color:var(--red)}
 .day.today::after{content:"今天";font-size:10px;margin-left:4px;color:var(--red)}
@@ -295,6 +307,7 @@ const col = collection(db, "trips", tripId, "items");
 const expCol = collection(db, "trips", tripId, "expenses");
 const shopGroupCol = collection(db, "trips", tripId, "shopGroups");
 const shopItemCol = collection(db, "trips", tripId, "shopItems");
+const chkCol = collection(db, "trips", tripId, "checklist");
 /* 樂天市場商品搜尋（空字串＝不呼叫 API，只顯示搜尋按鈕）。到 webservice.rakuten.co.jp 申請後填入 */
 const RAKUTEN_APP_ID = "", RAKUTEN_ACCESS_KEY = "";
 /* Gemini (free tier, no billing): product-name lookup from photo + receipt OCR/translation */
@@ -303,6 +316,7 @@ const setRef = doc(db, "trips", tripId, "settings", "main");
 
 /* ---------- state ---------- */
 let items = [], synced = false;
+let chk = [], chkOpen = localStorage.getItem("chkOpen") !== "0";
 let expenses = [], shopGroups = [], shopItems = [], rate = 0.21, rateBy = "";
 let tab = localStorage.getItem("tab") || "plan";
 if (tab === "room") tab = "plan";
@@ -379,6 +393,7 @@ function buildView(){
       <div class="stats"><div><b>6</b>天</div><div><b>3</b>位旅伴</div><div><b>4</b>段航班</div></div>
       <div class="count"><div class="tape p"></div><div id="count"></div></div>
     </section>
+    <div id="chk"></div>
     <nav class="days" id="days"></nav>
     <div class="filters" id="filters"></div>
     <div id="dayview"></div>`;
@@ -516,11 +531,33 @@ function renderDay(){
   document.querySelectorAll(".add").forEach(b => b.onclick = () => openEdit(null, { day: curDay, group: b.dataset.g }));
 }
 
+const CHK_DEFAULT = ["護照（效期 6 個月以上）","Visit Japan Web 填寫完成（入境截圖存手機）","網卡／eSIM 買好並測試","日圓現金換好","信用卡確認海外額度與手續費","行李：充電器、轉接頭、行動電源（隨身）","旅遊保險","機票、住宿、票券憑證截圖存手機"];
+const chkLive = () => chk.filter(c => !c.deleted).sort((a, b) => (a.order || 0) - (b.order || 0));
+function renderChk(){
+  const el = document.getElementById("chk"); if (!el) return;
+  const L = chkLive(), mine = L.filter(c => (c.doneBy || []).includes(me)).length;
+  el.innerHTML = `<details class="chkc" ${chkOpen ? "open" : ""}><summary>📋 出發前清單<small>${me ? `${me}：${mine}/${L.length}` : `共 ${L.length} 項`}（每人各自勾）</small></summary>
+    ${L.map(c => { const d = c.doneBy || [], on = d.includes(me); return `<div class="chkr ${on ? "dn" : ""}"><input type="checkbox" data-ck="${c.id}" ${on ? "checked" : ""}>
+      <span class="t" data-ct="${c.id}">${esc(c.title)}${d.length ? `<br><span class="who">✓ ${d.map(esc).join("、")}</span>` : ""}</span><button class="x" data-cx="${c.id}" aria-label="刪除">✕</button></div>`; }).join("") || `<div class="empty">清單是空的</div>`}
+    <div class="chka"><input id="chkNew" maxlength="80" placeholder="新增項目…"><button id="chkAdd">＋</button></div></details>`;
+  el.querySelector("details").ontoggle = e => { chkOpen = e.target.open; localStorage.setItem("chkOpen", chkOpen ? "1" : "0"); };
+  const guard = fn => async (...a) => { if (!me) return askWho(); try { await fn(...a); } catch (err) { toast("儲存失敗：" + err.code); } };
+  el.querySelectorAll("[data-ck]").forEach(b => b.onchange = guard(async () => { const c = chk.find(x => x.id === b.dataset.ck), d = c.doneBy || [];
+    await updateDoc(doc(chkCol, c.id), { doneBy: b.checked ? [...new Set([...d, me])] : d.filter(n => n !== me), updatedBy: me, updatedAt: serverTimestamp() }); }));
+  el.querySelectorAll("[data-ct]").forEach(t => t.onclick = guard(async () => { const c = chk.find(x => x.id === t.dataset.ct), n = prompt("修改項目名稱", c.title);
+    if (n && n.trim() && n.trim() !== c.title) await updateDoc(doc(chkCol, c.id), { title: n.trim().slice(0, 80), updatedBy: me, updatedAt: serverTimestamp() }); }));
+  el.querySelectorAll("[data-cx]").forEach(x => x.onclick = guard(async () => { const c = chk.find(y => y.id === x.dataset.cx);
+    if (confirm(`刪除「${c.title}」？（全員都會看不到）`)) await updateDoc(doc(chkCol, c.id), { deleted: true, updatedBy: me, updatedAt: serverTimestamp() }); }));
+  const add = guard(async () => { const i = document.getElementById("chkNew"), n = i.value.trim(); if (!n) return;
+    await addDoc(chkCol, { title: n.slice(0, 80), order: Date.now() % 1e9, deleted: false, doneBy: [], createdBy: me, createdAt: serverTimestamp(), updatedBy: me, updatedAt: serverTimestamp() }); });
+  document.getElementById("chkAdd").onclick = add;
+  document.getElementById("chkNew").onkeydown = e => { if (e.key === "Enter") add(); };
+}
 function renderAll(){
   renderTop();
   if (tab === "money") renderMoney();
   else if (tab === "shop") renderShop();
-  else { renderDays(); renderDay(); }
+  else { renderDays(); renderDay(); renderChk(); }
 }
 
 /* ---------- modals ---------- */
@@ -1152,6 +1189,9 @@ onSnapshot(col, snap => {
 const onErr = err => { console.error(err); toast("連線失敗：" + err.code); };
 onSnapshot(expCol, s => { expenses = s.docs.map(d => ({ id: d.id, ...d.data() })); if (tab === "money") renderMoney(); }, onErr);
 onSnapshot(shopGroupCol, s => { shopGroups = s.docs.map(d => ({ id: d.id, ...d.data() })); if (tab === "shop") renderShop(); }, onErr);
+onSnapshot(chkCol, s => { chk = s.docs.map(d => ({ id: d.id, ...d.data() }));
+  if (!s.metadata.fromCache && !s.size) CHK_DEFAULT.forEach((t, i) => setDoc(doc(chkCol, "d" + (i + 1)), { title: t, order: i + 1, deleted: false, doneBy: [], createdBy: "系統", createdAt: serverTimestamp(), updatedBy: "系統", updatedAt: serverTimestamp() }).catch(() => {}));
+  if (tab === "plan") renderChk(); }, onErr);
 onSnapshot(shopItemCol, s => { shopItems = s.docs.map(d => ({ id: d.id, ...d.data() })); if (tab === "shop") renderShop(); }, onErr);
 onSnapshot(setRef, s => { const v = s.data() || {}; rate = v.rate > 0 ? v.rate : 0.21; rateBy = v.updatedBy || ""; if (tab === "money") renderMoney(); }, onErr);
 
