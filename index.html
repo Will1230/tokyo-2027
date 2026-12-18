@@ -69,6 +69,9 @@ h1{font-family:"Klee One",serif;font-size:30px;margin:4px 0}
 .day small{display:block;font-size:11px;color:var(--sub)}
 .day.on{background:var(--ink);color:#fff;transform:rotate(0) scale(1.06)}
 .day.on small{color:#e7dccb}
+.todaybtn{border:1.5px dashed var(--red);background:#fff;color:var(--red);font-weight:700;border-radius:10px;padding:4px 10px;font-size:13px;white-space:nowrap}
+.tdcard{background:#fff8e1;border:1.5px solid var(--line);border-radius:12px;padding:9px 12px;margin:0 0 10px;font-size:14px;line-height:1.7}
+.tdcard b{color:var(--red)}
 .day.today::after{content:"今天";font-size:10px;margin-left:4px;color:var(--red)}
 .day.on.today::after{color:var(--yellow)}
 
@@ -411,6 +414,12 @@ function renderDays(){
   const today = jpNow().date;
   document.getElementById("days").innerHTML = TRIP.days.map((d,i) =>
     `<button class="day ${d===curDay?"on":""} ${d===today?"today":""}" data-d="${d}"><small>Day ${i+1}</small>${dLabel(d)}</button>`).join("");
+  document.getElementById("days").insertAdjacentHTML("afterbegin", `<button class="todaybtn" id="todayBtn">📍 今天</button>`);
+  document.getElementById("todayBtn").onclick = () => {
+    const t = jpNow().date;
+    if (!TRIP.days.includes(t)) return toast(t < TRIP.days[0] ? "還沒出發，旅程期間按這裡會跳到當天" : "旅程已結束");
+    curDay = t; renderAll(); document.getElementById("dayview").scrollIntoView({ behavior: "smooth" });
+  };
   document.querySelectorAll(".day").forEach(b => b.onclick = () => { curDay = b.dataset.d; renderAll(); });
   const f = [["all","全部"],["A",TRIP.groups.A],["B",TRIP.groups.B],["C",TRIP.groups.C]];
   document.getElementById("filters").innerHTML = f.map(([k,v]) => `<button class="chip ${filter===k?"on":""}" data-f="${k}">${v}</button>`).join("");
@@ -480,7 +489,20 @@ function renderDay(){
   if (allItems.length) lanes.push(["ALL", allItems]);
   ["A","B","C"].forEach(g => { if (filter === "all" || filter === g) lanes.push([g, list.filter(i => i.group === g)]); });
   const color = { A:"var(--grpA)", B:"var(--grpB)", C:"var(--grpC)", ALL:"var(--grpALL)" };
-  document.getElementById("dayview").innerHTML = `
+  let tdc = "";
+  const nowJ = jpNow();
+  if (curDay === nowJ.date) {
+    const vis = list.filter(i => laneOk(i.group) && i.time);
+    const cur = vis.find(i => i.time <= nowJ.hm && nowJ.hm <= (i.end || i.time));
+    const nx = vis.find(i => i.time > nowJ.hm);
+    const spent = expenses.filter(e => !e.deleted && e.date === curDay).reduce((a, e) => a + (e.currency === "JPY" ? e.amount * rate : e.amount), 0);
+    const left = shopItems.filter(i => shopOk(i) && !i.bought).length;
+    tdc = `<div class="tdcard">📍 <b>今天</b>（日本 ${nowJ.hm}）<br>
+      ${cur ? `進行中：<b>${esc(cur.title)}</b>（${esc(cur.time)}${cur.end ? "–" + esc(cur.end) : ""}）<br>` : ""}
+      ${nx ? `下一個：<b>${esc(nx.time)}</b> ${esc(nx.title)}${nx.place ? `・${esc(nx.place)}` : ""}` : "今天沒有更多帶時間的行程了"}<br>
+      💰 今天已記 NT$ ${fmt(Math.round(spent))}　🛍️ 還有 ${left} 件未買</div>`;
+  }
+  document.getElementById("dayview").innerHTML = `${tdc}
     <div class="dayhead">Day ${idx+1}<small>${dLabel(curDay)}</small></div>
     <div class="lanes ${filter==="all" ? "two" : ""}">${lanes.map(([g, arr]) => `
       <section class="lane ${g==="ALL"?"all":g}"><div class="tape"></div>
