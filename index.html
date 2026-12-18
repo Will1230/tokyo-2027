@@ -7,6 +7,9 @@
 <meta name="theme-color" content="#f7f2e7">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="東京6日">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <title>東京 6 日・旅伴手帳</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -278,6 +281,17 @@ h1{font-family:"Klee One",serif;font-size:30px;margin:4px 0}
 import { initializeApp } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-app.js";
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, doc,
   onSnapshot, addDoc, updateDoc, deleteDoc, setDoc, serverTimestamp, getDocs, writeBatch } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
+import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js";
+
+/* IndexedDB 備援：iOS Safari 會清掉久未使用網站的 localStorage，tripId / me 另存一份 */
+const idb = (mode, k, v) => new Promise(res => { try {
+  const r = indexedDB.open("tokyo-kv", 1);
+  r.onupgradeneeded = () => r.result.createObjectStore("kv");
+  r.onerror = () => res(null);
+  r.onsuccess = () => { try { const s = r.result.transaction("kv", mode === "get" ? "readonly" : "readwrite").objectStore("kv");
+    const q = mode === "get" ? s.get(k) : s.put(v, k); q.onsuccess = () => res(q.result ?? null); q.onerror = () => res(null); } catch { res(null); } };
+} catch { res(null); } });
+const isStandalone = navigator.standalone === true || matchMedia("(display-mode: standalone)").matches;
 
 const firebaseConfig = {
   apiKey: "AIzaSyAgcRHNswR074b3F4Z2gVFLw1-hoWm0RaY",
@@ -302,16 +316,27 @@ const WD = "日一二三四五六";
 
 /* ---------- trip id from link ---------- */
 const hp = new URLSearchParams(location.hash.slice(1));
-let tripId = hp.get("t") || localStorage.getItem("tripId");
+let tripId = hp.get("t") || localStorage.getItem("tripId") || await idb("get", "tripId");
 const app = document.getElementById("app");
 if (!tripId) {
-  app.innerHTML = `<div class="locked"><h2>🔒 需要旅伴連結</h2><p>請用旅伴分享給你的完整連結打開這個頁面。</p></div>`;
+  app.innerHTML = `<div class="locked"><h2>🔒 需要旅伴連結</h2><p>請用旅伴分享給你的完整連結打開這個頁面，或把連結貼在這裡：</p>
+    <input id="lkIn" placeholder="貼上完整連結" style="width:100%;padding:10px;border:1.5px solid var(--line);border-radius:10px;font:inherit"><br>
+    <button class="btn pri" id="lkGo" style="margin-top:10px">進入</button></div>`;
+  document.getElementById("lkGo").onclick = () => { const m = document.getElementById("lkIn").value.match(/[#&]t=([\w-]+)/) || document.getElementById("lkIn").value.trim().match(/^([\w-]{10,})$/);
+    if (m) { localStorage.setItem("tripId", m[1]); idb("put", "tripId", m[1]).then(() => location.replace(location.pathname + "#t=" + m[1])).then(() => location.reload()); } };
   throw new Error("no trip id");
 }
-localStorage.setItem("tripId", tripId);
+localStorage.setItem("tripId", tripId); idb("put", "tripId", tripId);
+/* 動態 manifest：讓「加入主畫面」的啟動網址帶旅程 ID（主畫面 App 的儲存空間與 Safari 分開） */
+try { const ml = document.querySelector('link[rel="manifest"]');
+  if (ml) { const u = p => new URL(p, location.href).href;
+    ml.href = "data:application/manifest+json," + encodeURIComponent(JSON.stringify({ name: "東京 6 日・旅伴手帳", short_name: "東京6日", id: u("./"), start_url: u("./") + "#t=" + tripId, scope: u("./"),
+      display: "standalone", background_color: "#f7f2e7", theme_color: "#f7f2e7", lang: "zh-Hant",
+      icons: [{ src: u("icons/icon-192.png"), sizes: "192x192", type: "image/png" }, { src: u("icons/icon-512.png"), sizes: "512x512", type: "image/png" }, { src: u("icons/icon-maskable-512.png"), sizes: "512x512", type: "image/png", purpose: "maskable" }] })); } } catch {}
 if (!hp.get("t")) history.replaceState(null, "", "#t=" + tripId);
 
 const fb = initializeApp(firebaseConfig);
+const auth = getAuth(fb);
 const db = initializeFirestore(fb, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) });
 const col = collection(db, "trips", tripId, "items");
 const expCol = collection(db, "trips", tripId, "expenses");
@@ -333,7 +358,8 @@ let tab = localStorage.getItem("tab") || "plan";
 if (tab === "room") tab = "plan";
 const CATS = { food:"🍱 餐飲", transport:"🚃 交通", stay:"🏨 住宿", shop:"🛍️ 購物", ticket:"🎫 門票", other:"📦 其他" };
 const NIGHTS = TRIP.days.slice(0, -1);
-let me = localStorage.getItem("me");
+let me = localStorage.getItem("me") || await idb("get", "me");
+if (me) localStorage.setItem("me", me);
 let filter = localStorage.getItem("filter") || "all";
 let curDay = null;
 
@@ -473,8 +499,8 @@ function hoursWarn(i){
 
 const dirURL = (from, to) => `https://www.google.com/maps/dir/?api=1&${from ? `origin=${encodeURIComponent(from)}&` : ""}destination=${encodeURIComponent(to)}&travelmode=transit`;
 function goNext(a){
-  const w = window.open("", "_blank");
-  const go = url => { if (w) w.location.href = url; else location.href = url; };
+  /* 先定位、再導向；不預先 window.open 空白頁（iOS 主畫面模式不穩）。瀏覽器模式嘗試新分頁，被擋就同頁導向 */
+  const go = url => { if (isStandalone) location.href = url; else if (!window.open(url, "_blank", "noopener")) location.href = url; };
   const fallback = msg => { toast(msg); go(dirURL(a.dataset.from, a.dataset.to)); };
   if (!navigator.geolocation) return fallback("無法定位，改用上一站出發");
   toast("定位中…");
@@ -582,7 +608,7 @@ mask.onclick = e => { if (e.target === mask && me) close(); };
 function askWho(){
   open(`<h2>👋 你是哪位旅伴？</h2><p style="color:var(--sub);font-size:14px;margin:0">之後你新增或修改的行程會記上你的名字。</p>
     <div class="who">${TRIP.members.map(p => `<button data-p="${p}">${p}</button>`).join("")}</div>`);
-  sheet.querySelectorAll("[data-p]").forEach(b => b.onclick = () => { me = b.dataset.p; localStorage.setItem("me", me); close(); renderAll(); });
+  sheet.querySelectorAll("[data-p]").forEach(b => b.onclick = () => { me = b.dataset.p; localStorage.setItem("me", me); idb("put", "me", me); close(); renderAll(); });
 }
 
 const opt = (obj, sel) => Object.entries(obj).map(([k,l]) => `<option value="${esc(k)}" ${k===sel?"selected":""}>${esc(l)}</option>`).join("");
@@ -661,6 +687,10 @@ function openMore(){
   open(`<h2>⋯ 更多</h2><div class="who">
     <button id="mTrash">🗑️ 垃圾桶（行程・帳本・購物）</button>
     <button id="mShare">🔗 分享旅伴連結</button></div>
+    ${isStandalone ? "" : `<div style="margin-top:12px;font-size:13px;color:var(--sub);background:var(--paper);border:1.5px dashed var(--line);border-radius:12px;padding:10px 12px">
+      <b style="color:var(--ink)">📲 加入主畫面（iPhone）</b><br>
+      1. 用 <b>Safari</b> 開這個連結<br>2. 點下方「分享」圖示 ⬆️<br>3. 選「加入主畫面」→「加入」<br>
+      ※ 從主畫面開啟後要重選一次「我是誰」；離線時仍可看上次載入的行程。</div>`}
     <div class="btns"><button class="btn pri" id="mClose">關閉</button></div>`);
   document.getElementById("mTrash").onclick = openTrash;
   document.getElementById("mShare").onclick = () => { close(); share(); };
@@ -1227,20 +1257,45 @@ curDay = TRIP.days.includes(today) ? today : TRIP.days[0];
 shell(); renderAll();
 if (!me) askWho();
 
-onSnapshot(col, snap => {
+/* 匿名登入：先等 auth 還原（離線時用已存的身分），沒有才登入；失敗就降級照舊連線（規則放行時仍可用） */
+let unsubs = [], authOK = false;
+async function ensureAuth(){
+  try { await auth.authStateReady(); if (!auth.currentUser) await signInAnonymously(auth); authOK = true; }
+  catch (e) { authOK = !!auth.currentUser; if (!authOK) console.warn("匿名登入失敗：", e.code); }
+  return authOK;
+}
+function startSync(){
+  unsubs.forEach(u => u()); unsubs = [];
+  const onSnap = (q, fn, errFn) => unsubs.push(onSnapshot(q, fn, errFn));
+onSnap(col, snap => {
   items = snap.docs.map(d => ({ id: d.id, ...d.data() }));
   synced = !snap.metadata.fromCache;
   renderAll();
-}, err => { synced = false; renderTop(); toast("連線失敗：" + err.code); });
-const onErr = err => { console.error(err); toast("連線失敗：" + err.code); };
-onSnapshot(expCol, s => { expenses = s.docs.map(d => ({ id: d.id, ...d.data() })); if (tab === "money") renderMoney(); }, onErr);
-onSnapshot(shopGroupCol, s => { shopGroups = s.docs.map(d => ({ id: d.id, ...d.data() })); if (tab === "shop") renderShop(); }, onErr);
-onSnapshot(chkCol, s => { chk = s.docs.map(d => ({ id: d.id, ...d.data() }));
+}, err => { synced = false; renderTop(); toast(err.code === "permission-denied" ? "未登入，目前只能看離線資料" : "連線失敗：" + err.code); });
+const onErr = err => { console.error(err); if (err.code !== "permission-denied") toast("連線失敗：" + err.code); };
+onSnap(expCol, s => { expenses = s.docs.map(d => ({ id: d.id, ...d.data() })); if (tab === "money") renderMoney(); }, onErr);
+onSnap(shopGroupCol, s => { shopGroups = s.docs.map(d => ({ id: d.id, ...d.data() })); if (tab === "shop") renderShop(); }, onErr);
+onSnap(chkCol, s => { chk = s.docs.map(d => ({ id: d.id, ...d.data() }));
   if (!s.metadata.fromCache && !s.size) CHK_DEFAULT.forEach((t, i) => setDoc(doc(chkCol, "d" + (i + 1)), { title: t, order: i + 1, deleted: false, doneBy: [], createdBy: "系統", createdAt: serverTimestamp(), updatedBy: "系統", updatedAt: serverTimestamp() }).catch(() => {}));
   if (tab === "chk") renderChk(); }, onErr);
-onSnapshot(rcCol, s => { receipts = s.docs.map(d => ({ id: d.id, ...d.data() })); if (tab === "shop") renderShop(); }, onErr);
-onSnapshot(shopItemCol, s => { shopItems = s.docs.map(d => ({ id: d.id, ...d.data() })); if (tab === "shop") renderShop(); }, onErr);
-onSnapshot(setRef, s => { const v = s.data() || {}; rate = v.rate > 0 ? v.rate : 0.21; rateBy = v.updatedBy || ""; rateSrc = v.rateSrc || ""; rateDate = v.rateDate || ""; if (tab === "money") renderMoney(); }, onErr);
+onSnap(rcCol, s => { receipts = s.docs.map(d => ({ id: d.id, ...d.data() })); if (tab === "shop") renderShop(); }, onErr);
+onSnap(shopItemCol, s => { shopItems = s.docs.map(d => ({ id: d.id, ...d.data() })); if (tab === "shop") renderShop(); }, onErr);
+onSnap(setRef, s => { const v = s.data() || {}; rate = v.rate > 0 ? v.rate : 0.21; rateBy = v.updatedBy || ""; rateSrc = v.rateSrc || ""; rateDate = v.rateDate || ""; if (tab === "money") renderMoney(); }, onErr);
+
+}
+
+/* 離線提示 */
+const offBar = document.createElement("div");
+offBar.style.cssText = "position:fixed;top:0;left:0;right:0;z-index:70;background:#c8705c;color:#fff;text-align:center;font-size:13px;padding:calc(4px + env(safe-area-inset-top)) 8px 4px;display:none";
+offBar.textContent = "📴 目前離線：顯示上次載入的內容，修改會在連線後同步";
+document.body.appendChild(offBar);
+const updOff = () => { offBar.style.display = navigator.onLine ? "none" : "block"; };
+addEventListener("online", async () => { updOff(); if (!authOK && await ensureAuth()) startSync(); });
+addEventListener("offline", updOff); updOff();
+
+await ensureAuth(); startSync();
+
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(e => console.warn("SW 註冊失敗", e));
 
 setInterval(renderTop, 30e3);
 

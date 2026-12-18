@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs><pattern id="g" width="32" height="32" patternUnits="userSpaceOnUse"><path d="M32 0H0V32" fill="none" stroke="#e6dfcf" stroke-width="2"/></pattern></defs>
+  <rect width="512" height="512" fill="#f7f2e7"/><rect width="512" height="512" fill="url(#g)"/>
+  <circle cx="256" cy="190" r="92" fill="#c8705c"/>
+  <g fill="none" stroke="#3b332e" stroke-width="16" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M96 230 Q256 270 416 230"/><path d="M130 290H382"/><path d="M162 250V430"/><path d="M350 250V430"/><path d="M256 270V290"/>
+  </g>
+  <text x="256" y="480" text-anchor="middle" font-family="'Zen Maru Gothic','Noto Sans TC',sans-serif" font-weight="700" font-size="56" fill="#3b332e">東京 2027</text>
+</svg>
